@@ -18,7 +18,8 @@ from hypothesis import strategies as st
 from mlsynth import FSCM
 from mlsynth.exceptions import MlsynthConfigError
 from mlsynth.utils.fscm_helpers import log as fscm_log
-from mlsynth.utils.fscm_helpers.log import FIT_COLUMNS, PIVOT_COLUMNS, SIZE_COLUMNS
+from mlsynth.utils.fscm_helpers.log import (
+    FIT_COLUMNS, PIVOT_COLUMNS, SIZE_COLUMNS, WEIGHTING_COLUMNS)
 
 NAME = fscm_log.logger.name
 SETTINGS = settings(max_examples=25, deadline=None,
@@ -113,11 +114,13 @@ def test_property_the_log_adds_up_and_moves_nothing(seed, J, T0, noise, cap, pre
     else:
         assert log.sizes == () and s.chosen_size is None
     assert s.pivots == log.pivots_total and s.fits == log.fits_total == plain.solve_summary.fits
+    clock = lambda rows: [{k: v for k, v in r.items() if k != "seconds"} for r in rows]
     coarse = fit(df, keep_log=True, **kw)
     same(plain, coarse)
     assert coarse.solve_log.level == "coarse"
     assert coarse.solve_log.fits == coarse.solve_log.pivots == ()
-    clock = lambda rows: [{k: v for k, v in r.items() if k != "seconds"} for r in rows]
+    assert clock(coarse.solve_log.weightings) == clock(
+        [r for r in log.weightings if r["event"] not in ("base", "probe")])
     assert clock(coarse.solve_log.sizes) == clock(log.sizes)
     assert [f["fit"] for f in log.fits] == list(range(1, len(log.fits) + 1))
     assert len(log.fits) == s.fits
@@ -126,10 +129,16 @@ def test_property_the_log_adds_up_and_moves_nothing(seed, J, T0, noise, cap, pre
         assert (r["fits"], r["pivots"]) == (len(mine), sum(f["pivots"] for f in mine))
     for f in log.fits:
         rows = [p for p in log.pivots if p["fit"] == f["fit"]]
-        if f["stage"] == "predictor_weights":
-            assert rows == [] and f["pivots"] is None
-        else:
-            assert rows[0]["event"] == "start" and rows[-1]["pivot"] == f["pivots"]
+        assert rows[0]["event"] == "start" and rows[-1]["pivot"] == f["pivots"]
+    # the predictor-weight search: a row for each of its fits, linked by number
+    mine = [f for f in log.fits if f["stage"] == "predictor_weights"]
+    assert bool(mine) == predictors and log.fits[:len(mine)] == tuple(mine)
+    link = lambda rows: [(r["fit"], r["rmspe"], r["pivots"], r["seconds"]) for r in rows]
+    assert link(mine) == link(log.weightings)
+    if predictors:
+        used = {n: v for n, v in res.metadata["V_weights"].items() if v}
+        assert any(r["V"] == used for r in log.weightings)
+        assert log.weightings[-1]["gap"] >= -1e-9
 
 
 @pytest.mark.parametrize("kw", [{}, {"match_periods": [1990, 1996]}, {"forward_selection": False}])
@@ -186,10 +195,30 @@ def test_the_predictor_weights_step_is_timed_and_seen_at_either_level(lines):
     for level in ("coarse", "full"):
         lines.clear()
         s = fit(panel(), verbose=level, match_periods=[1990, 1996]).solve_summary
-        assert [t.split()[0] for lv, t in lines if lv == logging.INFO][:3] == ["fscm", "predictor", "size"]
+        words = [t.split()[0] for lv, t in lines if lv == logging.INFO]
+        assert words[0] == "fscm" and words[words.index("size") - 1] == "predictor"
+        # the bound, two corners, the descent's start and its moves; its probes only when full
+        n = words.index("predictor") - 1
+        assert set(words[1:n + 1]) == {"weighting"} and n >= 4
+        probes = [t for lv, t in lines if lv == logging.DEBUG and t.split()[0] == "weighting"]
+        assert bool(probes) == (level == "full")
         assert 0 < s.predictor_weights_seconds < s.seconds
     assert fit(panel(), match_periods=[1990]).solve_summary.predictor_weights_seconds > 0
     assert fit(panel()).solve_summary.predictor_weights_seconds is None
+
+
+def test_the_weightings_name_their_predictors_and_score_in_rmspe():
+    res = fit(panel(), keep_log="full", match_periods=[1990, 1996])
+    rows = res.solve_log.weightings
+    names = list(res.metadata["V_weights"])
+    assert (rows[0]["event"], rows[0]["V"], rows[0]["best_rmspe"]) == ("bound", None, None)
+    assert rows[0]["predictor"] in names
+    corners = [r for r in rows if r["event"] == "corner"]
+    assert [r["predictor"] for r in corners] == names == ["y[1990]", "y[1996]"]
+    assert [r["V"] for r in corners] == [{n: 1.0} for n in names]
+    sol = min(r["best_rmspe"] for r in rows[1:])
+    assert rows[-1]["best_rmspe"] == sol and rows[-1]["gap"] == sol - rows[0]["rmspe"]
+    assert corners[0]["rmspe"] == corners[0]["best_rmspe"]
 
 
 # --- live ------------------------------------------------------------------
@@ -251,8 +280,9 @@ def test_a_fit_that_raises_leaves_the_logger_as_it_was(monkeypatch):
 
 # --- storing ---------------------------------------------------------------
 def test_each_layer_comes_out_as_a_table(tmp_path):
-    log = fit(panel(), keep_log="full").solve_log
-    for layer, cols in (("sizes", SIZE_COLUMNS), ("fits", FIT_COLUMNS), ("pivots", PIVOT_COLUMNS)):
+    log = fit(panel(), keep_log="full", match_periods=[1990, 1996]).solve_log
+    for layer, cols in (("sizes", SIZE_COLUMNS), ("fits", FIT_COLUMNS), ("pivots", PIVOT_COLUMNS),
+                        ("weightings", WEIGHTING_COLUMNS)):
         frame = log.frame(layer)
         assert tuple(frame.columns) == cols and len(frame) == len(getattr(log, layer))
         frame.to_json(tmp_path / f"{layer}.json", orient="records")
@@ -268,5 +298,5 @@ def test_an_unknown_level_is_refused(field, bad):
 
 
 def test_an_unknown_layer_is_refused():
-    with pytest.raises(MlsynthConfigError, match="sizes, fits or pivots"):
+    with pytest.raises(MlsynthConfigError, match="sizes, fits, pivots or weightings"):
         fit(panel(), keep_log=True).solve_log.frame("nodes")

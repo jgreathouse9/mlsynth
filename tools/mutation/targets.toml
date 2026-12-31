@@ -3660,6 +3660,36 @@ timeout = 600.0
   find = "        logger.setLevel(level)\n"
   replace = "        pass\n"
 
+  [[target.mutant]]
+  id = "fscm-log-gap-from-the-first-lead"
+  models = "the distance is measured from this trial, not from the bound"
+  find = "            bound = rmspe if bound is None else bound\n"
+  replace = "            bound = rmspe\n"
+
+  [[target.mutant]]
+  id = "fscm-log-slope-trials-in-coarse"
+  models = "a coarse log keeps and writes the trials that only measure a slope"
+  find = "coarse=row[\"event\"] not in _SLOPE)"
+  replace = "coarse=True)"
+
+  [[target.mutant]]
+  id = "fscm-log-weighting-fits-share-a-number"
+  models = "every V tried is folded into one fit"
+  find = "            fit = None\n            if not self.on:"
+  replace = "            if not self.on:"
+
+  [[target.mutant]]
+  id = "fscm-log-weighting-pivots-dropped"
+  models = "the fits of the predictor-weight search report no pivots"
+  find = "pivot_trace=pivot if self.on else None)"
+  replace = "pivot_trace=None)"
+
+  [[target.mutant]]
+  id = "fscm-log-weighting-loss-not-rooted"
+  models = "a trial's error is a mean square beside rows in RMSPE"
+  find = "rmspe = float(np.sqrt(row[\"loss\"]))"
+  replace = "rmspe = float(row[\"loss\"])"
+
 [[target]]
 name = "fscm-log-wiring"
 module-path = "mlsynth/utils/fscm_helpers/estimation.py"

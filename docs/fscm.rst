@@ -227,8 +227,10 @@ FSCM solves problems inside problems. The outer problem is the donor count
 :math:`k`, scored by the forecast error :math:`\mathrm{CV}(k)` and solved by
 trying each count along the greedy path. Each count needs one least-squares fit
 per candidate donor and one per forecast origin, and each fit takes several
-steps of the active-set solver, called pivots. The log has the same three
-layers:
+steps of the active-set solver, called pivots. With predictors there is one more
+problem before these, the search for the predictor weights :math:`\mathbf{V}`,
+which fits donor weights once for each :math:`\mathbf{V}` it tries. The log has
+a layer for each:
 
 .. list-table::
    :header-rows: 1
@@ -241,10 +243,16 @@ layers:
      - coarse, full
      - donor count: the donor added, the pre-period and forecast errors, the
        best count so far, and the fits, pivots and seconds it took
+   * - ``weightings``
+     - coarse, full
+     - :math:`\mathbf{V}` tried: its weights by predictor name, the pre-period
+       error it leaves, the best so far, and the distance from the lowest error
+       any :math:`\mathbf{V}` could give. The trials that only measure a slope
+       are in the full log
    * - ``fits``
      - full
-     - least-squares fit: the candidate donor tried, or the period forecast,
-       with its error
+     - least-squares fit: the :math:`\mathbf{V}` or candidate donor tried, or
+       the period forecast, with its error
    * - ``pivots``
      - full
      - pivot: the donors entering and leaving, the objective, and the gap, a
@@ -281,8 +289,21 @@ donors, behind by 1.24. The chosen count is the best of the counts tried along
 the greedy path, and not of every possible donor set.
 
 A kept or live log roughly doubles the time of a fit this small (300 fits, a
-tenth of a second). With predictors, the search for :math:`\mathbf{V}` is one
-row and one line; the fits inside it are not logged.
+tenth of a second).
+
+With ``match_periods`` set to 1975, 1980 and 1988 the search for
+:math:`\mathbf{V}` comes first::
+
+   weighting  bound     no V can beat this   rmspe 1.6564   best -        above bound -
+   weighting  corner    y[1975]              rmspe 1.66045  best 1.66045  above bound 0.00405374
+   weighting  corner    y[1980]              rmspe 1.65653  best 1.65653  above bound 0.000127456
+   weighting  corner    y[1988]              rmspe 1.77358  best 1.65653  above bound 0.000127456
+
+The first line is the best simplex fit to the outcomes, whatever the predictors
+say. Each corner then puts all the weight on one predictor. Matching on 1980
+alone comes within 0.0002 of the bound, so the search ends there. When the
+corners leave a larger distance, lines for a descent over :math:`\mathbf{V}`
+follow: its start, and each move accepted or rejected.
 
 Assumptions (forward convex hull + selection consistency)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

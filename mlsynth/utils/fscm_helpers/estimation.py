@@ -33,7 +33,7 @@ from ...config_models import (
     TimeSeriesResults,
     WeightsResults,
 )
-from ..bilevel import BilevelProblem, lower_level_weights, solve_bilevel
+from ..bilevel import BilevelProblem, lower_level_weights
 from ..solvers.active_set import solve_simplex_qp
 from ..weights import solve_weights
 from .log import Recorder, speaking
@@ -401,7 +401,7 @@ def _run(
             y1_pre=inputs.y[:T0], Y0_pre=inputs.Y[:T0],
             X1=Pt, X0=Pd, predictor_names=_predictor_names(inputs),
         )
-        bilevel_sol = log.predictor_weights(lambda: solve_bilevel(prob))
+        bilevel_sol = log.predictor_weights(prob)
         v = bilevel_sol.V
     else:
         Pt = Pd = v = None
