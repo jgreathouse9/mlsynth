@@ -29,14 +29,29 @@ scipy path is pinned in ``tests/test_active_set_lapack.py``.
 """
 from __future__ import annotations
 
+import logging
+import time
 import warnings
-from typing import Dict, Optional, Tuple
+from contextlib import contextmanager
+from typing import Any, Callable, Dict, Optional, Tuple
 
 import numpy as np
 from scipy.linalg import get_lapack_funcs
 
-from ...exceptions import MlsynthDataError, MlsynthEstimationError
+from ...exceptions import MlsynthConfigError, MlsynthDataError, MlsynthEstimationError
 from .accelerate import ACCEL_MIN_DONORS, fista_warm_start
+
+logger = logging.getLogger(__name__)
+
+#: One row of :func:`solve_simplex_qp`'s log. ``event`` is ``start``, ``pivot``,
+#: then ``stop`` or ``cap_reached``. ``added``, ``dropped`` and ``capped`` are the
+#: donors that became free, went to zero and went to their caps since the row
+#: before; ``moved`` is half the total change in the weights, the share of weight
+#: that changed hands. ``objective`` and ``gap`` are in the caller's units; the
+#: best objective is at least ``objective - gap``, up to rounding.
+TRACE_COLUMNS: Tuple[str, ...] = (
+    "event", "pivot", "seconds", "added", "dropped", "capped", "free", "at_cap",
+    "moved", "objective", "gap")
 
 # Workspace size and LAPACK handle per free-set shape. The active set solves a
 # sequence of small systems whose shapes repeat across pivots, units and
@@ -164,6 +179,96 @@ def _unit_problem(B: np.ndarray, A: np.ndarray, linear: Optional[np.ndarray]):
         scale = float(np.ldexp(1.0, int(exponent) - int(mantissa < np.sqrt(0.5))))
     lin = None if linear is None else linear / (scale * scale)
     return D / scale, np.zeros(D.shape[0]), lin
+
+
+class _Trace:
+    """Turns the pivot loop's state into rows, by comparing it with the last one.
+
+    The loop calls it once at the top of each pass, where every pivot returns,
+    so no branch reports for itself and none can be left out.
+    """
+
+    def __init__(self, B, A, linear, upper, sink, verbose):
+        self.D = B - A[:, None]
+        self.linear, self.upper = linear, upper
+        self.sink, self.verbose = sink, verbose
+        self.start = time.perf_counter()
+        self.w = None
+        self.state = np.zeros(B.shape[1], dtype=int)   # 0 at zero, 1 free, 2 at cap
+
+    def _gap(self, g, w):
+        """``g'w`` less the smallest ``g'y`` over the feasible set: a convex
+        objective lies above its tangent (Boyd and Vandenberghe, Convex
+        Optimization, 2004, (3.2), p. 69), so the best is no further below. The
+        smallest is at one donor, or with caps fills them in order of ``g``.
+        """
+        if self.upper is None:
+            low = float(g.min())
+        else:
+            order = np.argsort(g, kind="stable")
+            u = self.upper[order]
+            low = float(g[order] @ np.clip(1.0 - (np.cumsum(u) - u), 0.0, u))
+        return max(0.0, float(g @ w) - low)
+
+    def row(self, event, pivot, w, free, capped):
+        state = np.where(capped, 2, np.where(free, 1, 0))
+        new = state != self.state
+        r = self.D @ w
+        f, g = float(r @ r), 2.0 * (self.D.T @ r)
+        if self.linear is not None:
+            f, g = f + float(self.linear @ w), g + self.linear
+        moved = 0.0 if self.w is None else 0.5 * float(np.abs(w - self.w).sum())
+        named = [tuple(np.flatnonzero(new & (state == k)).tolist()) for k in (1, 0, 2)]
+        row: Dict[str, Any] = dict(zip(TRACE_COLUMNS, (
+            event, int(pivot), time.perf_counter() - self.start, *named,
+            int((state == 1).sum()), int((state == 2).sum()), moved, f,
+            self._gap(g, w))))
+        self.w, self.state = w.copy(), state
+        if self.sink is not None:
+            self.sink(row)
+        if self.verbose:
+            _say(row)
+
+
+def _say(row: Dict[str, Any]) -> None:
+    """One row as a log line; the compiled loop (``fastqp``) writes the same."""
+    logger.info(
+        "%-11s pivot %4d  free %4d  capped %3d  objective %.10g  gap %.3e  "
+        "moved %.4f  added %s  dropped %s  capped %s  %.4fs",
+        row["event"], row["pivot"], row["free"], row["at_cap"], row["objective"],
+        row["gap"], row["moved"], _short(row["added"]), _short(row["dropped"]),
+        _short(row["capped"]), row["seconds"])
+
+
+def _short(names: Tuple[int, ...]) -> str:
+    """The donors on a log line, or how many when there are more than eight."""
+    return "[%s]" % ",".join(map(str, names)) if len(names) <= 8 else f"[{len(names)} donors]"
+
+
+@contextmanager
+def _speaking():
+    """INFO lines show inside, on stderr when the caller has set up no handler
+    (CLAUDE.md invariant 10), and the logger is left as it was."""
+    level, handler = logger.level, None
+    if not logger.hasHandlers():
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(message)s"))
+        logger.addHandler(handler)
+    if not logger.isEnabledFor(logging.INFO):
+        logger.setLevel(logging.INFO)
+    try:
+        yield
+    finally:
+        logger.setLevel(level)
+        if handler is not None:
+            logger.removeHandler(handler)
+
+
+def _check_logging(verbose, trace) -> None:
+    if not isinstance(verbose, (bool, np.bool_)):
+        raise MlsynthConfigError(f"verbose must be a bool; got {verbose!r}.")
+    if trace is not None and not callable(trace):
+        raise MlsynthConfigError(f"trace must be callable; got {trace!r}.")
 
 
 def _gelsy_lstsq(M: np.ndarray, b: np.ndarray) -> np.ndarray:
@@ -298,6 +403,8 @@ def solve_simplex_qp(
     return_info: bool = False,
     accelerate: bool = True,
     upper=None,
+    verbose: bool = False,
+    trace: Optional[Callable[[Dict[str, Any]], None]] = None,
 ):
     """Minimise ``||A - B w||^2`` over ``w >= 0, sum(w) == 1``, and ``w <= upper``.
 
@@ -335,8 +442,8 @@ def solve_simplex_qp(
     max_iter : int, optional
         Cap on active-set pivots; defaults to a small multiple of ``J``.
     return_info : bool
-        If ``True`` also return a diagnostics dict (``iterations``, ``pivots``,
-        ``converged``) so the performance tests can assert bounded work.
+        If ``True`` also return a diagnostics dict: ``pivots``, ``converged``,
+        ``certified`` and ``kkt_error``.
     accelerate : bool
         Whether a cold solve on a pool of at least ``ACCEL_MIN_DONORS`` may seed
         itself with a FISTA warm start (default ``True``). Set ``False`` for the
@@ -361,6 +468,13 @@ def solve_simplex_qp(
         total (``benchmarks/studies/tbr_bnb``, #965): ``min ||y - X w||^2`` over
         ``0 <= w <= hi, sum(w) = s`` is this program in ``v = w / s`` with
         ``B = s X`` and ``upper = hi / s``.
+    verbose : bool
+        Log each pivot as it happens, at INFO on this module's logger, to stderr
+        when no handler is set up. Off, nothing is written.
+    trace : callable, optional
+        Called with each row as a dict (:data:`TRACE_COLUMNS`), for instance a
+        list's ``append``: one at the start, one per pivot, one for the returned
+        point. Neither this nor ``verbose`` changes the weights.
 
     Returns
     -------
@@ -407,6 +521,21 @@ def solve_simplex_qp(
         # the uncapped program and take its path, bit for bit.
         upper = None if np.all(u_cap >= 1.0) else u_cap
 
+    _check_logging(verbose, trace)
+    if not verbose:
+        log = None if trace is None else _Trace(B, A, linear, upper, trace, False)
+        return _solve(B, A, warm_start, linear, tol, max_iter, return_info,
+                      accelerate, upper, log)
+    with _speaking():
+        return _solve(B, A, warm_start, linear, tol, max_iter, return_info,
+                      accelerate, upper, _Trace(B, A, linear, upper, trace, True))
+
+
+def _solve(B, A, warm_start, linear, tol, max_iter, return_info, accelerate,
+           upper, log):
+    """:func:`solve_simplex_qp` on checked arguments; ``log`` is a
+    :class:`_Trace` or ``None``."""
+    J = B.shape[1]
     # The caller's data, for the certificate; the loop works on the same program
     # in unit scale and difference form.
     B_in, A_in, linear_in = B, A, linear
@@ -423,6 +552,9 @@ def solve_simplex_qp(
             _assert_optimal_with_linear(B, A, w, linear, tol, upper)
         # ``converged`` means certified on the caller's data (rule 2): the
         # loop's own last test checked the point it believed it was at.
+        if log is not None:
+            at_cap = np.zeros(J, dtype=bool) if upper is None else (w >= upper - tol) & (w > 0.0)
+            log.row("stop" if converged else "cap_reached", pivots, w, w > 0.0, at_cap)
         kkt = simplex_kkt_error(B_in, A_in, w, linear_in, upper)
         certified = kkt <= CERTIFY_TOL
         converged = bool(converged) and certified
@@ -438,6 +570,8 @@ def solve_simplex_qp(
         return w
 
     if J == 1:
+        if log is not None:
+            log.row("start", 0, np.ones(1), np.ones(1, dtype=bool), np.zeros(1, dtype=bool))
         return _finish(np.array([1.0]), 0, True)
 
     if max_iter is None:
@@ -482,6 +616,8 @@ def solve_simplex_qp(
     converged = False
     f_stop, w_stop = np.inf, None                 # the point of the last checked release
     for _ in range(max_iter):
+        if log is not None:
+            log.row("pivot" if pivots else "start", pivots, w, ~active & ~capped, capped)
         free = np.where(~active & ~capped)[0]
         if free.size == 0 and capped.any():
             # A vertex of the capped simplex: every weight at zero or at its cap,
@@ -743,6 +879,8 @@ def solve_simplex_qp(
         active[hit] = True
         pivots += 1
 
+    if log is not None and not converged:         # the last pivot had no pass after it
+        log.row("pivot", pivots, w, ~active & ~capped, capped)
     return _finish(w, pivots, converged)
 
 
