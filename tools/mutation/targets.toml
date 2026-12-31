@@ -2112,7 +2112,7 @@ timeout = 300.0
 
   [[target.mutant]]
   id = "scan-falls-back-to-the-inexact-solver"
-  find = "        w = np.asarray(solve_simplex_qp(X_pre[:, idx], y_pre, warm_start=start),\n                       dtype=float)"
+  find = "        w = np.asarray(solve_simplex_qp(X_pre[:, idx], y_pre, warm_start=start,\n                                        trace=trace), dtype=float)"
   replace = "        from ..solvers.simplex import simplex_lstsq\n        w = simplex_lstsq(X_pre[:, idx], y_pre)"
   models = "the scan back on the FISTA primitive it was moved off. This is the defect the whole ladder was built from: FISTA exhausts its budget on these designs and lands above the optimum, so once a fit saturates the reported path rises -- 3.5e-05 on Prop 99 -- which the true optimum cannot do. Every shape, sign and simplex assertion still passes"
 
@@ -2139,14 +2139,14 @@ timeout = 300.0
 
   [[target.mutant]]
   id = "rolling-cv-reads-the-origin-itself"
-  find = "        w = np.asarray(solve_simplex_qp(Y[:t][:, idx], y[:t], warm_start=w),"
-  replace = "        w = np.asarray(solve_simplex_qp(Y[:t + 1][:, idx], y[:t + 1], warm_start=w),"
+  find = "        w = np.asarray(solve_simplex_qp(Y[:t][:, idx], y[:t], warm_start=w,"
+  replace = "        w = np.asarray(solve_simplex_qp(Y[:t + 1][:, idx], y[:t + 1], warm_start=w,"
   models = "an expanding window that includes the period it forecasts, so the one-step-ahead CV is fit on its own target. Errors shrink and the selected donor count creeps up; nothing about shape, sign or simplex membership changes"
 
   [[target.mutant]]
   id = "rolling-cv-averages-errors-before-squaring"
-  find = "        errs.append((y[t] - Y[t, idx] @ w) ** 2)\n    return float(np.sqrt(np.mean(errs)))"
-  replace = "        errs.append(abs(y[t] - Y[t, idx] @ w))\n    return float(np.mean(errs))"
+  find = "        errs.append(miss ** 2)\n    return float(np.sqrt(np.mean(errs)))"
+  replace = "        errs.append(abs(miss))\n    return float(np.mean(errs))"
   models = "a CV score that averages absolute errors instead of squared ones, so a donor set that is occasionally very wrong scores the same as one that is uniformly slightly wrong"
 
 [[target]]
@@ -3704,8 +3704,8 @@ timeout = 240.0
 
   [[target.mutant]]
   id = "trajectory-fit-drops-the-simplex"
-  find = "        solve_weights(inputs.Y[fit_slice][:, idx], inputs.y[fit_slice]).weights,"
-  replace = "        solve_weights(inputs.Y[fit_slice][:, idx], inputs.y[fit_slice], WeightConstraint(nonneg=False, sum_to_one=False)).weights,"
+  find = "        solve_weights(inputs.Y[fit_slice][:, idx], inputs.y[fit_slice],\n"
+  replace = "        solve_weights(inputs.Y[fit_slice][:, idx], inputs.y[fit_slice], WeightConstraint(nonneg=False, sum_to_one=False),\n"
   models = "trajectory weights fitted without the simplex, which buys a better pre-period fit by extrapolating past the donor cloud and gives a counterfactual with no out-of-sample content"
 
 [[target]]

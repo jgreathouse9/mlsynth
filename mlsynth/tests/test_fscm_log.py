@@ -12,7 +12,7 @@ import logging
 import numpy as np
 import pandas as pd
 import pytest
-from hypothesis import HealthCheck, given, settings
+from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from mlsynth import FSCM
@@ -86,14 +86,17 @@ def test_full_log_has_the_three_layers():
 @SETTINGS
 @given(seed=st.integers(0, 2**16), J=st.integers(1, 7), T0=st.integers(4, 14),
        noise=st.sampled_from([0.0, 0.3, 2.0]), cap=st.sampled_from([None, 1, 3]),
-       predictors=st.booleans(), select=st.booleans(),
-       keep=st.sampled_from([True, "coarse", "full"]))
-def test_property_the_log_adds_up_and_moves_nothing(seed, J, T0, noise, cap, predictors, select, keep):
+       predictors=st.booleans(), select=st.booleans())
+# Several donor counts whose lead does not move with the last one, every run.
+@example(seed=0, J=6, T0=12, noise=2.0, cap=None, predictors=False, select=True)
+@example(seed=1, J=6, T0=12, noise=2.0, cap=None, predictors=False, select=True)
+@example(seed=0, J=6, T0=12, noise=2.0, cap=None, predictors=True, select=True)
+def test_property_the_log_adds_up_and_moves_nothing(seed, J, T0, noise, cap, predictors, select):
     df = panel(seed, J=J, T0=T0, noise=noise)
     kw = dict(max_donors=cap, forward_selection=select)
     if predictors:
         kw["match_periods"] = [1990, 1990 + T0 - 1]
-    plain, res = fit(df, **kw), fit(df, keep_log=keep, **kw)
+    plain, res = fit(df, **kw), fit(df, keep_log="full", **kw)
     same(plain, res)
     log, path, s = res.solve_log, res.selection_path, res.solve_summary
     if select:
@@ -110,9 +113,12 @@ def test_property_the_log_adds_up_and_moves_nothing(seed, J, T0, noise, cap, pre
     else:
         assert log.sizes == () and s.chosen_size is None
     assert s.pivots == log.pivots_total and s.fits == log.fits_total == plain.solve_summary.fits
-    if keep != "full":
-        assert log.level == "coarse" and log.fits == () and log.pivots == ()
-        return
+    coarse = fit(df, keep_log=True, **kw)
+    same(plain, coarse)
+    assert coarse.solve_log.level == "coarse"
+    assert coarse.solve_log.fits == coarse.solve_log.pivots == ()
+    clock = lambda rows: [{k: v for k, v in r.items() if k != "seconds"} for r in rows]
+    assert clock(coarse.solve_log.sizes) == clock(log.sizes)
     assert [f["fit"] for f in log.fits] == list(range(1, len(log.fits) + 1))
     assert len(log.fits) == s.fits
     for r in log.sizes:                      # a size's work is the sum over its own fits
@@ -194,6 +200,14 @@ def test_coarse_writes_one_line_per_size(lines, level):
     n = res.solve_summary.sizes_scored + (res.solve_summary.stop_reason == "saturated")
     assert [t.split()[0] for _, t in lines] == ["fscm"] + ["size"] * n + ["done"]
     assert {lv for lv, _ in lines} == {logging.INFO}
+
+
+def test_watching_and_keeping_take_their_own_levels(lines):
+    log = fit(panel(), verbose="coarse", keep_log="full").solve_log
+    assert log.fits and log.pivots and not {t.split()[0] for _, t in lines} & {"fit", "pivot"}
+    lines.clear()
+    log = fit(panel(), verbose="full", keep_log="coarse").solve_log
+    assert log.fits == log.pivots == () and {"fit", "pivot"} <= {t.split()[0] for _, t in lines}
 
 
 def test_full_writes_the_fits_and_pivots_under_each_size(lines):
