@@ -61,12 +61,30 @@ a level of 1e6 and on all 12 at 1e8, and on 11 when every series was multiplied
 by ``2**-30``.
 
 So the forests are grown on working series (:func:`_working_series`): each
-series is measured from its own first pre-treatment value and divided by the
-smallest power of two above its largest such difference. For a level that was
-stored exactly the differences are the same floating-point numbers at every
-level, and dividing by a power of two changes no mantissa, so the working
-series, and with them every forest, ranking and held-out error, are the same
-bit for bit at any level and in any unit that is a power of two times another.
+series is measured from its own first pre-treatment value, divided by the
+largest such difference, and rounded to ``2**-22``. No level and no unit enters
+a working series. For a level that was stored exactly and a unit that is a
+power of two times another, the differences and their ratios are the same
+floating-point numbers, so every forest, ranking and held-out error is the same
+bit for bit. For any other level or unit the stored series are themselves
+rounded differently, and the working series are the same unless that rounding
+carries a value across a grid step.
+
+The grid does three things. Every multiple of ``2**-22`` up to one is a
+single-precision number, so scikit-learn's copy of a control is exact. Two
+values of a control are equal or at least ``2**-22`` apart, which is above the
+``1e-7`` threshold after its single-precision rounding, so the threshold
+decides nothing. And a sum of the working outcome is exact in double precision
+in any order, for up to ``2**31`` rows. The third decides the selection when
+the pool is wide. With more controls than periods many candidate splits cut the
+rows the same way; their scores are equal in exact arithmetic, and scikit-learn
+keeps the first it tries. A tree adds the outcome on each side of a split in
+the order of the control it splits on, so a sum that rounds differs by control
+in its last digit, and that digit chose the split: the forest depended on the
+digits the unit had left in the stored outcome. On the luxury-watch panel (87
+controls, 35 pre-treatment periods) multiplying every series by 100 changed
+the selected set on 5 of 5 seeds; on the working series it changes on none.
+
 A control that takes one value over the pre-period is a column of exact zeros
 and leaves the pool; no other control does, whatever its unit or level. (The
 rule this replaces compared a control's standard deviation with ``1e-10`` times
@@ -98,6 +116,13 @@ from ....exceptions import MlsynthConfigError, MlsynthDataError
 # Smallest pre-treatment window a three-block split can be formed from: one
 # period in each block, plus the two the OLS fit needs.
 _MIN_T0 = 6
+# Binary places the working series keep. The step, 2**-22, is the coarsest
+# power of two that does three things at once: every multiple of it up to one
+# is a single-precision number, so scikit-learn's copy of a control is exact;
+# it is above the 1e-7 within which scikit-learn takes two values of a control
+# for one, after that sum is rounded to single precision (at most 1.3e-7); and
+# sums of up to 2**31 working values are exact in double precision.
+_GRID_BITS = 22
 
 
 
@@ -127,12 +152,15 @@ def _working_series(y_pre: np.ndarray, X_pre: np.ndarray
                     ) -> Tuple[np.ndarray, np.ndarray]:
     """The pre-period outcome and controls in the units the forests are grown in.
 
-    Each series is measured from its own first pre-treatment value and divided
-    by the smallest power of two above its largest such difference, so the
-    returned arrays are the same floating-point numbers whatever level the
-    series are stored at and whatever power of two they are multiplied by (see
-    the module docstring). A control that takes one value over the pre-period
-    is a column of exact zeros.
+    Each series is measured from its own first pre-treatment value, divided by
+    the largest such difference, and rounded to ``2**-_GRID_BITS``. No level
+    and no unit enters the result: for a level that was stored exactly and a
+    unit that is a power of two times another the returned arrays are the same
+    floating-point numbers, and for any other level or unit they are the same
+    unless the rounding of the stored series carries a value across a grid
+    step (see the module docstring). A control that takes one value over the
+    pre-period is a column of exact zeros; every other series has a largest
+    working value of exactly one.
 
     Raises
     ------
@@ -147,8 +175,12 @@ def _working_series(y_pre: np.ndarray, X_pre: np.ndarray
         raise MlsynthDataError(
             "rfPDA needs finite pre-treatment series whose differences from "
             "the first period are finite")
-    return (yd / _power_of_two_above(np.abs(yd).max()),
-            Xd / _power_of_two_above(np.abs(Xd).max(axis=0)))
+    y_top = np.abs(yd).max()
+    x_top = np.abs(Xd).max(axis=0)
+    grid = 2.0 ** _GRID_BITS
+    yw = yd / (y_top if y_top > 0.0 else 1.0)
+    Xw = Xd / np.where(x_top > 0.0, x_top, 1.0)
+    return np.round(yw * grid) / grid, np.round(Xw * grid) / grid
 
 
 def _blocks(T0: int, split: str, train_fraction: float,
