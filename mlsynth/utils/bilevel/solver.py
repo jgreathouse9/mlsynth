@@ -26,12 +26,16 @@ interior. The penalized backend resolves that ambiguity by construction.
 
 from __future__ import annotations
 
+from typing import Optional
+
 import numpy as np
 
 from .exact import solve_exact
+from .log import Trace, TrialLog
 from .mscmt import solve_mscmt
 from .regression_v import solve_regression
 from .penalized import solve_penalized
+from ...exceptions import MlsynthConfigError
 from ..solvers.simplex import mspe
 from .stages import (
     _lower_level_weights,
@@ -53,6 +57,8 @@ def solve_bilevel(
     prob: BilevelProblem,
     *,
     method: str = "malo",
+    trace: Trace = None,
+    pivot_trace: Trace = None,
     **kwargs,
 ) -> BilevelSolution:
     """Solve the bilevel SCM problem (Eq. 6-7), dispatching on ``method``.
@@ -70,6 +76,13 @@ def solve_bilevel(
         with leave-one-out ``lambda`` selection; ``"exact"`` solves the
         program exactly by the Abadie-Shang search. The default preserves the
         historical behaviour of every existing caller.
+    trace, pivot_trace : callable, optional
+        For ``"malo"`` only. ``trace`` is called with a row for each ``V`` the
+        search tries (:data:`mlsynth.utils.bilevel.log.WEIGHTING_COLUMNS`), as it
+        is tried; ``pivot_trace`` with each pivot of that trial's donor-weight fit
+        (:data:`mlsynth.utils.solvers.active_set.TRACE_COLUMNS`), before the row.
+        Neither moves the solution. The other backends raise
+        :class:`MlsynthConfigError`.
     **kwargs
         Backend-specific options. For ``"malo"``: ``feas_tol``,
         ``eps_corner``, ``refine``, ``refine_gap_tol``. For ``"mscmt"``:
@@ -85,6 +98,10 @@ def solve_bilevel(
     BilevelSolution
     """
     method = str(method).lower()
+    log = TrialLog(trace, pivot_trace)
+    if method in ("regression", "mscmt", "penalized", "exact") and not (
+            trace is None and pivot_trace is None):
+        raise MlsynthConfigError(f"bilevel method {method!r} keeps no log of its search.")
     if method == "regression":
         return solve_regression(prob, **kwargs)
     if method == "mscmt":
@@ -94,7 +111,7 @@ def solve_bilevel(
     if method == "exact":
         return solve_exact(prob, **kwargs)
     if method == "malo":
-        return _solve_malo(prob, **kwargs)
+        return _solve_malo(prob, log=log, **kwargs)
     raise ValueError(
         f"Unknown bilevel method {method!r}; expected 'malo', 'mscmt', "
         f"'regression', 'penalized' or 'exact'."
@@ -112,6 +129,7 @@ def _solve_malo(
     refine: bool = True,
     refine_gap_tol: float = 1e-3,
     gap_warn_factor: float = _GAP_WARN_FACTOR,
+    log: Optional[TrialLog] = None,
 ) -> BilevelSolution:
     """Malo et al. (2024) staged corner-search backend.
 
@@ -141,7 +159,8 @@ def _solve_malo(
             "matching use the penalized backend."
         )
     # Stage 1: unconstrained feasibility (Section 3.1).
-    W_unc, V_unc, lower_bound, is_optimal = unconstrained_feasibility(prob, feas_tol=feas_tol)
+    W_unc, V_unc, lower_bound, is_optimal = unconstrained_feasibility(
+        prob, feas_tol=feas_tol, log=log)
     if is_optimal:
         return BilevelSolution(
             V=V_unc, W=W_unc,
@@ -152,13 +171,13 @@ def _solve_malo(
         )
 
     # Stage 2: corner solutions (Section 3.2).
-    V_c, W_c, upper_c, corner_losses = corner_solutions(prob, eps=eps_corner)
+    V_c, W_c, upper_c, corner_losses = corner_solutions(prob, eps=eps_corner, log=log)
     V_best, W_best, upper_best, stage, iters = V_c, W_c, upper_c, "corner", 0
 
     # Stage 3: Tykhonov descent (Section 3.3), only if a meaningful gap remains.
     rel_gap = (upper_best - lower_bound) / max(abs(lower_bound), 1.0)
     if refine and rel_gap > refine_gap_tol:
-        V_r, W_r, upper_r, iters = tykhonov_refine(prob, V_c)
+        V_r, W_r, upper_r, iters = tykhonov_refine(prob, V_c, log=log)
         if upper_r < upper_best:
             V_best, W_best, upper_best, stage = V_r, W_r, upper_r, "tykhonov"
 
