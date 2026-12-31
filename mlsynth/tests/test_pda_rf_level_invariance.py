@@ -90,6 +90,11 @@ FOREST = dict(n_estimators=40, seed=0)
 # A fit with nothing tuned and three prefixes searched, for the generated cases.
 SMALL = dict(n_estimators=8, mtry=2, max_depth=3, k_max=3)
 
+# The working series' grid, and a pool wider than the pre-treatment window.
+STEP = 2.0 ** -22
+WIDE = dict(n_estimators=30, seed=0)
+OTHER_UNITS = [(0.0, 0.001), (0.1, 1.0), (1.0 / 3.0, 3.0)]
+
 pytestmark = pytest.mark.filterwarnings("ignore")
 
 
@@ -110,6 +115,16 @@ def _panel(seed: int, n_donors: int = N, t0: int = T0) -> Tuple[np.ndarray, np.n
 def _base(seed: int):
     y, X = _panel(seed)
     return rf_select(y, X, T0, **FOREST)
+
+
+def _wide_panel(seed: int) -> Tuple[np.ndarray, np.ndarray]:
+    return _panel(seed, n_donors=60)
+
+
+@lru_cache(maxsize=None)
+def _wide_base(seed: int):
+    y, X = _wide_panel(seed)
+    return rf_select(y, X, T0, **WIDE)
 
 
 def _assert_same_fit(fit, base, level: float = 0.0, power: int = 0) -> None:
@@ -203,13 +218,13 @@ def test_the_working_series_start_at_zero_in_units_of_their_own_range():
     X[:T0, 5] = 7.25
     yw, Xw = rf_est._working_series(y[:T0], X[:T0])
     assert yw[0] == 0.0 and not Xw[0].any()
-    assert 0.5 <= np.abs(yw).max() < 1.0
+    assert np.abs(yw).max() == 1.0
     top = np.abs(Xw).max(axis=0)
     assert not Xw[:, 5].any(), "a control with one pre-treatment value is exact zeros"
-    assert ((top[np.arange(N) != 5] >= 0.5) & (top[np.arange(N) != 5] < 1.0)).all()
-    # Dividing by a power of two keeps every digit: the differences come back exactly.
-    ratio = (X[:T0, 0] - X[0, 0]) / Xw[:, 0]
-    assert np.unique(ratio[np.isfinite(ratio)]).size == 1
+    assert (top[np.arange(N) != 5] == 1.0).all()
+    # Each value is its difference from the first, over the largest, to the grid.
+    d = X[:T0, 0] - X[0, 0]
+    assert np.abs(Xw[:, 0] - d / np.abs(d).max()).max() <= STEP / 2.0
 
 
 def test_a_series_that_never_moves_gets_a_unit_scale():
@@ -260,6 +275,118 @@ def test_the_working_series_are_the_same_numbers_at_any_level_and_unit(rows, lev
     yw, Xw = rf_est._working_series(y, X)
     yw2, Xw2 = rf_est._working_series((y + level) * s, (X + level) * s)
     assert np.array_equal(yw, yw2) and np.array_equal(Xw, Xw2)
+
+
+# ----------------------------------------------------------------------
+# Rung 2: the grid the working series are rounded to
+# ----------------------------------------------------------------------
+def _splits(a: float, b: float) -> bool:
+    """Whether scikit-learn's tree separates two values of a control."""
+    from sklearn.tree import DecisionTreeRegressor
+    tree = DecisionTreeRegressor().fit(np.array([[a], [b]]), np.array([0.0, 1.0]))
+    return tree.tree_.node_count == 3
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_the_working_series_lie_on_a_grid_that_single_precision_stores(seed):
+    y, X = _wide_panel(seed)
+    yw, Xw = rf_est._working_series(y[:T0] * 0.001, X[:T0] * 7.0 + 0.1)
+    assert STEP == 2.0 ** -rf_est._GRID_BITS
+    assert np.array_equal(np.round(yw / STEP) * STEP, yw), "the outcome is off the grid"
+    assert np.array_equal(np.round(Xw / STEP) * STEP, Xw), "a control is off the grid"
+    assert np.array_equal(Xw.astype(np.float32).astype(float), Xw), "the cast rounds"
+    assert np.abs(yw).max() == 1.0 and (np.abs(Xw).max(axis=0) == 1.0).all()
+
+
+def test_two_values_of_a_control_are_one_value_or_can_be_split():
+    """Values 7e-8 of the range apart are one value; values 3e-7 apart are split.
+
+    scikit-learn treats two values of a control within ``1e-7`` as one, in
+    single precision. A grid step above that leaves no pair for the threshold
+    to decide.
+    """
+    x = np.array([0.0, 1.0, 0.5, 0.5 + 7e-8, 0.25, 0.25 + 3e-7, 0.75, 0.125])
+    _, Xw = rf_est._working_series(np.arange(8.0), x[:, None])
+    w = Xw[:, 0]
+    assert w[3] == w[2]
+    assert w[5] != w[4] and _splits(w[4], w[5])
+    v = np.unique(w)
+    assert all(_splits(a, b) for a, b in zip(v[:-1], v[1:]))
+
+
+@settings(max_examples=150, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(st.lists(st.floats(min_value=-1e6, max_value=1e6, allow_nan=False),
+                min_size=2, max_size=10))
+def test_any_two_working_values_of_a_control_are_equal_or_can_be_split(values):
+    """Property: the split threshold never decides between two working values."""
+    x = np.array(values)
+    _, Xw = rf_est._working_series(np.zeros(x.size), x[:, None])
+    v = np.unique(Xw[:, 0])
+    assert all(_splits(a, b) for a, b in zip(v[:-1], v[1:]))
+
+
+@settings(max_examples=150, deadline=None)
+@given(values=st.lists(st.floats(min_value=-1e6, max_value=1e6, allow_nan=False),
+                       min_size=3, max_size=40),
+       data=st.data())
+def test_sums_of_the_working_outcome_are_exact_in_any_order(values, data):
+    """Property: two splits that cut the rows the same way add up the same outcome.
+
+    A tree scores a split from the sum of the outcome on each side, added in the
+    order of the control it splits on. Sums that round differ by control in
+    their last digits, and those digits then choose among splits that are tied.
+    """
+    y = np.array(values)
+    yw, _ = rf_est._working_series(y, y[:, None])
+    order = data.draw(st.permutations(list(range(y.size))))
+    counts = data.draw(st.lists(st.integers(min_value=0, max_value=5),
+                                min_size=y.size, max_size=y.size))
+    exact = sum(Fraction(float(v)) * c for v, c in zip(yw, counts))
+    total = 0.0
+    for i in order:
+        total += counts[i] * yw[i]
+    assert Fraction(total) == exact
+
+
+@settings(max_examples=150, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(
+    rows=st.lists(st.lists(st.integers(min_value=-4096, max_value=4096), min_size=4, max_size=4),
+                  min_size=2, max_size=8),
+    level=st.floats(min_value=-100.0, max_value=100.0),
+    unit=st.floats(min_value=1e-6, max_value=1e6),
+)
+def test_the_working_series_are_the_same_numbers_in_any_units(rows, level, unit):
+    """Property: a level and a unit that do not store exactly leave them bit for bit.
+
+    The panel is on a grid of ``2**-10``, so a working value is a ratio ``p/q``
+    with ``q <= 2**13`` and sits at least ``2**-23 / q`` from the nearest point
+    where the grid's rounding changes; storing the panel at the level and in the
+    unit moves it by at most ``2**-35 / q``.
+    """
+    A = np.array(rows, dtype=float) / GRID
+    y, X = A[:, 0], A[:, 1:]
+    yw, Xw = rf_est._working_series(y, X)
+    yw2, Xw2 = rf_est._working_series((y + level) * unit, (X + level) * unit)
+    assert np.array_equal(yw, yw2) and np.array_equal(Xw, Xw2)
+
+
+# ----------------------------------------------------------------------
+# Rung 0-1: units that are not powers of two, on a pool wider than the window
+# ----------------------------------------------------------------------
+@pytest.mark.parametrize("level,unit", OTHER_UNITS)
+@pytest.mark.parametrize("seed", [0, 1, 2, 3])
+def test_the_same_donors_are_selected_in_units_that_are_not_powers_of_two(seed, level, unit):
+    """Sixty controls on twenty periods: many splits cut the rows the same way.
+
+    The stored series at the level and in the unit are not the same digits, so
+    the comparison is to rounding in the refit, not bit for bit.
+    """
+    y, X = _wide_panel(seed)
+    selected0, _, _, cf0, meta0 = _wide_base(seed)
+    selected, _, _, cf, meta = rf_select((y + level) * unit, (X + level) * unit, T0, **WIDE)
+    assert selected == selected0, "the selected donors moved"
+    assert meta["importance_order"] == meta0["importance_order"], "the ranking moved"
+    assert np.abs(cf / unit - level - cf0).max() <= 1e-9 * np.std(y[:T0])
 
 
 # ----------------------------------------------------------------------
@@ -489,3 +616,16 @@ def test_pda_reports_the_same_donors_and_effect_at_a_level_and_in_other_units(le
     assert set(fit.donor_weights) == set(base.donor_weights)
     for name, w in base.donor_weights.items():
         assert fit.donor_weights[name] == pytest.approx(w, rel=1e-9)
+
+
+@pytest.mark.parametrize("level,unit", [(0.0, 0.001), (0.1, 100.0)])
+def test_pda_reports_the_same_donors_in_units_that_are_not_powers_of_two(level, unit):
+    y, X = _panel(1)
+    y[T0:] += 2.0
+    base = _pda(y, X)
+    fit = _pda((y + level) * unit, (X + level) * unit)
+    assert fit.selected_donors == base.selected_donors
+    assert fit.metadata["importance_order"] == base.metadata["importance_order"]
+    assert fit.att == pytest.approx(base.att * unit, rel=1e-9)
+    for name, w in base.donor_weights.items():
+        assert fit.donor_weights[name] == pytest.approx(w, rel=1e-8)
