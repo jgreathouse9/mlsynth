@@ -1,19 +1,20 @@
 """FSCM's log: donor counts, the fits inside each, the pivots inside each fit.
 
-FSCM solves problems inside problems. The outer one is the donor count, scored by
+FSCM solves problems inside problems. With predictors it first searches for the
+predictor weights V, one donor-weight fit per V tried. The outer problem is the donor count, scored by
 forecast error; each count needs one least-squares fit per candidate donor and
 one per forecast origin; each fit takes several active-set pivots. The log keeps
-that shape as three tables linked by ``size`` and ``fit``, at one of two levels:
+that shape as four tables linked by ``size`` and ``fit``, at one of two levels:
 
-* ``"coarse"``: one row per donor count;
-* ``"full"``: that, one row per fit, and one row per pivot.
+* ``"coarse"``: one row per donor count, and one per V the search could take;
+* ``"full"``: those, the V tried only for a slope, one row per fit, and one row
+  per pivot.
 
 ``verbose`` writes the rows as lines while the fit runs and ``keep_log`` puts them
 on the result; each takes its own level. A full log of a pool of N donors holds
 up to N(N+1)/2 scan fits and N forecast fits per origin, each with its pivots.
 
-Lines go through this module's logger: donor counts at INFO, fits and pivots at
-DEBUG.
+Lines go through this module's logger: the coarse rows at INFO, the others at DEBUG.
 """
 from __future__ import annotations
 
@@ -27,6 +28,7 @@ import numpy as np
 import pandas as pd
 
 from ...exceptions import MlsynthConfigError
+from ..bilevel import BilevelProblem, BilevelSolution, solve_bilevel
 from ..solvers.active_set import TRACE_COLUMNS
 
 logger = logging.getLogger(__name__)
@@ -41,8 +43,8 @@ SIZE_COLUMNS: Tuple[str, ...] = (
     "event", "size", "donor", "train_rmspe", "cv_rmspe", "best_size",
     "best_cv_rmspe", "fits", "pivots", "seconds")
 
-#: One row per fit. ``stage`` is ``predictor_weights`` (the bilevel solve for V,
-#: whose inner fits are not logged), ``scan`` (``donor`` is the candidate),
+#: One row per fit. ``stage`` is ``predictor_weights`` (a V tried, whose own row
+#: is in ``weightings``), ``scan`` (``donor`` is the candidate),
 #: ``cv`` (``period`` is the one forecast and ``error`` its miss) or ``final``.
 #: ``rmspe`` is over the pre-period, except on a ``cv`` fit with predictors: its
 #: weights do not depend on the origin, so one fit serves them all, ``period`` is
@@ -54,7 +56,20 @@ FIT_COLUMNS: Tuple[str, ...] = (
 #: (:data:`mlsynth.utils.solvers.active_set.TRACE_COLUMNS`), donors by label.
 PIVOT_COLUMNS: Tuple[str, ...] = ("fit",) + TRACE_COLUMNS
 
-_LAYERS = {"sizes": SIZE_COLUMNS, "fits": FIT_COLUMNS, "pivots": PIVOT_COLUMNS}
+#: One row per V tried, in the order of the staged search. ``stage`` and ``event``
+#: are those of :data:`mlsynth.utils.bilevel.log.WEIGHTING_COLUMNS`. ``predictor``
+#: is a name and ``V`` maps names to weights, zeros left out. ``rmspe`` is the
+#: pre-period outcome error; the first row's is the bound no V can beat,
+#: ``best_rmspe`` is the lead so far and ``gap`` its distance above that bound.
+WEIGHTING_COLUMNS: Tuple[str, ...] = (
+    "fit", "stage", "event", "step", "predictor", "V", "eps", "rmspe",
+    "best_rmspe", "gap", "pivots", "seconds")
+
+#: Trials that only measure a slope: in the log when it is full.
+_SLOPE = ("base", "probe")
+
+_LAYERS = {"sizes": SIZE_COLUMNS, "fits": FIT_COLUMNS, "pivots": PIVOT_COLUMNS,
+           "weightings": WEIGHTING_COLUMNS}
 
 
 @dataclass(frozen=True)
@@ -104,11 +119,13 @@ class FSCMLog:
     pivots: Tuple[Dict[str, Any], ...]
     fits_total: int
     pivots_total: int
+    weightings: Tuple[Dict[str, Any], ...] = ()
 
     def frame(self, layer: str = "sizes") -> pd.DataFrame:
-        """One layer (``sizes``, ``fits`` or ``pivots``) as a table."""
+        """One layer (``sizes``, ``fits``, ``pivots`` or ``weightings``) as a table."""
         if layer not in _LAYERS:
-            raise MlsynthConfigError(f"layer must be sizes, fits or pivots; got {layer!r}.")
+            raise MlsynthConfigError(
+                f"layer must be sizes, fits, pivots or weightings; got {layer!r}.")
         return pd.DataFrame(list(getattr(self, layer)), columns=list(_LAYERS[layer]))
 
 
@@ -140,6 +157,7 @@ class Recorder:
         self.sizes: List[Dict[str, Any]] = []
         self.fits: List[Dict[str, Any]] = []
         self.pivots: List[Dict[str, Any]] = []
+        self.weightings: List[Dict[str, Any]] = []
         self.n_fits = self.n_pivots = 0
         self.start = time.perf_counter()
         self.best: Tuple[Optional[int], Optional[float]] = (None, None)
@@ -171,7 +189,7 @@ class Recorder:
         return trace
 
     def end(self, *, rmspe: Optional[float] = None, error: Optional[float] = None,
-            traced: bool = True) -> None:
+            seconds: Optional[float] = None) -> None:
         """Close the open fit with its score."""
         if not self.on:
             return
@@ -179,16 +197,39 @@ class Recorder:
         self.n_pivots += f["pivots"]
         if self.full:
             row = {**f, "rmspe": rmspe, "error": error,
-                   "pivots": f["pivots"] if traced else None,
-                   "seconds": time.perf_counter() - f["began"]}
+                   "seconds": time.perf_counter() - f["began"] if seconds is None else seconds}
             self._out(self.fits, {c: row[c] for c in FIT_COLUMNS}, _fit_line)
 
-    def predictor_weights(self, solve):
-        """Run ``solve``, the bilevel program for V, as one fit with its own line."""
-        began = time.perf_counter()
-        self.begin("predictor_weights", range(len(self.donors)))
-        solution = solve()
-        self.end(rmspe=float(np.sqrt(solution.upper_loss)), traced=False)
+    def predictor_weights(self, prob: BilevelProblem) -> BilevelSolution:
+        """Search for V, each V tried a fit of its own, and close with a line."""
+        began, names, bound = time.perf_counter(), prob.predictor_names, None
+        fit, everyone = None, range(len(self.donors))
+
+        def pivot(row: Dict[str, Any]) -> None:
+            nonlocal fit
+            fit = fit or self.begin("predictor_weights", everyone)
+            fit(row)
+
+        def trial(row: Dict[str, Any]) -> None:
+            nonlocal fit, bound
+            if fit is None:                       # not traced, or a fit with no pivots
+                self.begin("predictor_weights", everyone)
+            fit = None
+            if not self.on:
+                return
+            rmspe = float(np.sqrt(row["loss"]))
+            bound = rmspe if bound is None else bound
+            best = None if row["best_loss"] is None else float(np.sqrt(row["best_loss"]))
+            row = {**row, "fit": self.n_fits, "rmspe": rmspe, "best_rmspe": best,
+                   "gap": None if best is None else best - bound,
+                   "predictor": None if row["predictor"] is None else names[row["predictor"]],
+                   "V": None if row["V"] is None else {n: v for n, v in zip(names, row["V"]) if v},
+                   "pivots": self._fit["pivots"]}
+            self._out(self.weightings, {c: row[c] for c in WEIGHTING_COLUMNS},
+                      _weighting_line, coarse=row["event"] not in _SLOPE)
+            self.end(rmspe=rmspe, seconds=row["seconds"])
+
+        solution = solve_bilevel(prob, trace=trial, pivot_trace=pivot if self.on else None)
         self.v_seconds = time.perf_counter() - began
         if self.live:
             logger.info("predictor weights  %s  %.3fs", solution.stage, self.v_seconds)
@@ -246,7 +287,8 @@ class Recorder:
         if self.keep is None:
             return None
         return FSCMLog(level=self.keep, sizes=tuple(self.sizes), fits=tuple(self.fits),
-                       pivots=tuple(self.pivots), fits_total=self.n_fits,
+                       pivots=tuple(self.pivots), weightings=tuple(self.weightings),
+                       fits_total=self.n_fits,
                        pivots_total=self.n_pivots)
 
     def _out(self, rows, row, line, coarse=False) -> None:
@@ -269,12 +311,22 @@ def _size_line(r: Dict[str, Any]) -> None:
         r["pivots"], r["seconds"])
 
 
+def _weighting_line(r: Dict[str, Any]) -> None:
+    what = {"bound": "no V can beat this", "certified": "attains the bound"}.get(
+        r["event"], r["predictor"])
+    logger.log(
+        logging.DEBUG if r["event"] in _SLOPE else logging.INFO,
+        "weighting  %-9s %-20s rmspe %s  best %s  above bound %s  pivots %d  %.5fs",
+        r["event"], what if what is not None else f"step {r['step']}", _num(r["rmspe"]),
+        _num(r["best_rmspe"]), _num(r["gap"]), r["pivots"], r["seconds"])
+
+
 def _fit_line(r: Dict[str, Any]) -> None:
     what = r["donor"] if r["donor"] is not None else r["period"]
     logger.debug("  fit %5d  %-17s size %3d  %-20s rmspe %s  error %s  pivots %s  %.5fs",
                  r["fit"], r["stage"], r["size"], "-" if what is None else what,
                  _num(r["rmspe"]), _num(r["error"]),
-                 "-" if r["pivots"] is None else r["pivots"], r["seconds"])
+                 r["pivots"], r["seconds"])
 
 
 def _pivot_line(r: Dict[str, Any]) -> None:
