@@ -2480,6 +2480,174 @@ timeout = 900.0
   models = "the block draw taking from the main stream, so the block length perturbs every later draw and the per-period intervals move as a side effect of an argument that is documented to leave them alone. Algorithm 2.1's output then silently depends on a cumulative-band setting, which is the failure the separate stream exists to prevent"
 
 [[target]]
+name = "pda-pi-level-invariance"
+module-path = "mlsynth/utils/inferutils.py"
+test-command = "python -m pytest mlsynth/tests/test_pda_pi_level_invariance.py -q -p no:cacheprovider -x -W ignore"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "the-sandwich-leaves-the-constant-out"
+  find = "        X[:T0][:, support], X[T0:][:, support],\n        intercept=intercept,\n"
+  replace = "        X[:T0][:, support], X[T0:][:, support],\n        intercept=False,\n"
+  models = "the code before the fix, in the fix's interface: the argument accepted, recorded on the result and then ignored, so the original sample's variance is the quadratic form of the selected donors alone for a fit that has a constant. That form depends on the donors' level in exact arithmetic (factors of 0.62 to 4.44 from a level of 10 on the reproduction's first panel), and every standard error moves with it"
+
+  [[target.mutant]]
+  id = "the-bootstrap-sandwich-leaves-the-constant-out"
+  find = "                X[:T0][:, supp_star], X[T0:][:, supp_star],\n                intercept=intercept,\n"
+  replace = "                X[:T0][:, supp_star], X[T0:][:, supp_star],\n                intercept=False,\n"
+  models = "half the fix: a draw whose refit selects other donors is studentized without the constant, while the reported standard error and the draws that keep the support count it. The mutant acts only on draws with a new support, so it needs a refit that changes its selection"
+
+  [[target.mutant]]
+  id = "the-first-row-is-not-subtracted"
+  find = "        origin = X_pre_Q[0]\n"
+  replace = "        origin = np.zeros(q)\n"
+  models = "the exact shift dropped and only the means removed. The means of donors at a level are computed with the rounding of that level, so two panels that differ by a stored level no longer give the same bits, and the accuracy left depends on how the mean of each column happens to round"
+
+  [[target.mutant]]
+  id = "the-post-rows-are-shifted-by-their-own-first-row"
+  find = "        np.subtract(X_post_Q.T, origin[:, None], out=Zt_post[1:])\n"
+  replace = "        np.subtract(X_post_Q.T, X_post_Q[0][:, None], out=Zt_post[1:])\n"
+  models = "the pre and post rows moved by different origins. The quadratic form is unchanged only when one invertible map carries every row, so this is a different quantity: the post-period regressors lose their distance from the pre-period, which is what the prediction variance measures"
+
+  [[target.mutant]]
+  id = "the-means-stay-in-the-regressors"
+  find = "        centre = Z[:, 1:].sum(axis=0) / T0\n"
+  replace = "        centre = np.zeros(q)\n"
+  models = "the second pass dropped, so the columns keep whatever offset the first row leaves them. The factorization still removes the mean, with the rounding of a column that carries the offset: the worst error with the first row 1e9 away goes from 4.1e-8 to 1.4e-7 over six panels. The two overlap panel by panel, so the test that kills this reads the columns handed to the factorization and not the error"
+
+  [[target.mutant]]
+  id = "the-post-rows-go-through-the-inverted-cross-product"
+  find = "    A, _ = _dtrtrs(R, Zt_post, lower=0, trans=1, overwrite_b=1)\n"
+  replace = "    U = np.triu(R)\n    A = U @ np.linalg.inv(U.T @ U) @ Zt_post\n"
+  models = "the method of normal equations back inside the stable form: R^-T z computed as U (U'U)^-1 z with U the triangle of R, the same vector in exact arithmetic through a matrix with the square of the regressors' condition number. The triangle is taken explicitly because R is stored with the reflectors below its diagonal; a first version of this mutant multiplied by that whole array, was wrong by 12% on every panel, and was killed without testing what this line describes"
+
+  [[target.mutant]]
+  id = "the-constant-does-not-count-against-the-pre-periods"
+  find = "    if q == 0 or p >= T0:\n"
+  replace = "    if q == 0 or q >= T0:\n"
+  models = "the count of regressors taken without the constant: a support of T0 - 1 donors and a constant is a square system with no residual degree of freedom, and it is factored and given a variance"
+
+  [[target.mutant]]
+  id = "a-column-without-a-finite-length-is-factored"
+  find = "    if not np.all(np.isfinite(lengths)):\n        return None\n"
+  replace = "    if False:\n        return None\n"
+  models = "a regressor holding a value that is not a number sent to the factorization: every comparison with it is false, so the rank test passes and the variance comes back as not-a-number in place of the signal for the fallback"
+
+  [[target.mutant]]
+  id = "only-an-exact-zero-is-a-dependent-column"
+  find = "    if np.any(np.abs(np.diagonal(R)) <= tol * lengths):\n"
+  replace = "    if np.any(np.abs(np.diagonal(R)) <= 0.0 * lengths):\n"
+  models = "the rank test reduced to a test for an exact zero. A repeated donor leaves a diagonal entry of rounding size, not zero, and the triangular solve divides by it: a variance of 1e20 and more, returned as a number"
+
+  [[target.mutant]]
+  id = "a-column-is-judged-against-the-longest-one"
+  find = "    if np.any(np.abs(np.diagonal(R)) <= tol * lengths):\n"
+  replace = "    if np.any(np.abs(np.diagonal(R)) <= tol * lengths.max()):\n"
+  models = "an absolute scale in the rank test: a donor recorded in units 1e14 times smaller than another's is called dependent and the sandwich is refused, on a support that has full rank"
+
+  [[target.mutant]]
+  id = "one-lag-short"
+  find = "    for shift in range(K + 1):\n"
+  replace = "    for shift in range(K):\n"
+  models = "the window one period short, which drops the longest lag and leaves the normalisation of the full window: a long-run variance that is too small whenever the scores are positively autocorrelated"
+
+  [[target.mutant]]
+  id = "the-window-count-is-not-divided-out"
+  find = "    return np.einsum(\"ij,ij->j\", proj, proj) / (K + 1.0)\n"
+  replace = "    return np.einsum(\"ij,ij->j\", proj, proj)\n"
+  models = "the sum of squared window totals returned as it is. Each pair of periods is counted once per window that holds both, K + 1 times at lag zero, so the variance comes back K + 1 times too large"
+
+  [[target.mutant]]
+  id = "the-scores-are-not-centred"
+  find = "    H -= H.sum(axis=0) / T0\n"
+  replace = "    H -= 0.0 * H.sum(axis=0) / T0\n"
+  models = "the long-run covariance taken of raw scores. For least squares with the regressors used here the scores sum to zero and nothing changes, which is why the mutant needs a residual that is not the support's own least-squares residual: a penalised fit's, or a refit's on other columns"
+
+  [[target.mutant]]
+  id = "the-original-factor-is-used-on-every-draw"
+  find = "        if np.array_equal(supp_star, support):\n"
+  replace = "        if True:\n"
+  models = "the factor computed once and handed to every draw whatever its refit selected: a draw on other donors is studentized with the regressors of a fit it did not make"
+
+  [[target.mutant]]
+  id = "supports-are-compared-by-their-size"
+  find = "        if np.array_equal(supp_star, support):\n"
+  replace = "        if supp_star.size == support.size:\n"
+  models = "two supports taken for the same when they hold as many donors: forward selection run to a fixed count picks other donors on a draw and is given the original's factor"
+
+  [[target.mutant]]
+  id = "the-factor-is-computed-again-on-every-draw"
+  find = "        if np.array_equal(supp_star, support):\n"
+  replace = "        if False:\n"
+  models = "the reuse dropped. The intervals are the same numbers; the cost is one factorization per draw where the support does not change, the time the split into two steps exists to save, so the test that kills it counts factorizations"
+
+  [[target.mutant]]
+  id = "the-support-is-factored-in-the-order-given"
+  find = "    support = np.sort(np.asarray(list(support), dtype=int))\n"
+  replace = "    support = np.asarray(list(support), dtype=int)\n"
+  models = "the original support left in the order the caller listed it while every draw's is sorted: forward selection's own donors, reported in selection order, then never compare equal to themselves, and the factor is computed again on every draw"
+
+  [[target.mutant]]
+  id = "a-draws-support-is-compared-in-the-order-selected"
+  find = "        supp_star = np.sort(np.asarray(list(supp_star), dtype=int))\n"
+  replace = "        supp_star = np.asarray(list(supp_star), dtype=int)\n"
+  models = "a draw's donors compared in the order its refit chose them: the same donors in another order are taken for another support and factored again, and a draw's variance depends in its last bits on the order of selection"
+
+  [[target.mutant]]
+  id = "the-interpolation-floor-is-back"
+  find = "    if sigma2 <= _INTERPOLATION_TOL * float(np.var(y_pre)):\n"
+  replace = "    if sigma2 <= _INTERPOLATION_TOL * max(float(np.var(y_pre)), 1.0):\n"
+  models = "the guard before the fix: the residual variance compared with max(var(y), 1), so a panel recorded in units of 1e-6 or smaller is refused as an interpolating fit whatever its fit is"
+
+  [[target.mutant]]
+  id = "a-residual-of-rounding-size-is-accepted"
+  find = "    return bool(sigma2 <= rounding * rounding * float(np.mean(y_pre ** 2)))\n"
+  replace = "    return False\n"
+  models = "the floor removed and nothing put in its place: a flat outcome has no variance for the residual to be a share of, so a fit that reproduces it to the last bit is accepted and its intervals are built on residuals of 1e-16"
+
+  [[target.mutant]]
+  id = "the-rounding-clause-is-absolute"
+  find = "    return bool(sigma2 <= rounding * rounding * float(np.mean(y_pre ** 2)))\n"
+  replace = "    return bool(sigma2 <= rounding * rounding)\n"
+  models = "the rounding of the outcome measured in absolute units, the floor again under another name: a flat series at 2**60 fitted to its last bit has a residual of 256 and is accepted"
+
+  [[target.mutant]]
+  id = "anything-truthy-is-an-intercept"
+  find = "    if not isinstance(intercept, (bool, np.bool_)):\n"
+  replace = "    if False:\n"
+  models = "the argument unvalidated, so intercept='no' is a fit with a constant and intercept=None one without: the string and the missing value each pick a sandwich, and the result reports a boolean the caller never passed"
+
+  [[target.mutant]]
+  id = "the-result-does-not-say-which-sandwich"
+  find = "        \"intercept\": intercept,\n"
+  replace = "        \"intercept\": True,\n"
+  models = "the flag written as a constant whatever was passed: two bands studentized with and without the constant are different numbers, and a result that labels both the same way cannot tell one from the other"
+
+[[target]]
+name = "pda-pi-variant-constant"
+module-path = "mlsynth/utils/pda_helpers/orchestration.py"
+test-command = "python -m pytest mlsynth/tests/test_pda_pi_level_invariance.py -q -p no:cacheprovider -x -W ignore -k TestTheInterceptArgument"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "forward-selection-is-always-given-a-constant"
+  find = "    if method == FS:\n        return bool(fs_intercept)\n"
+  replace = "    if method == FS:\n        return True\n"
+  models = "forward selection's default fit, which has no constant, studentized as if it had one: the sandwich counts a regressor the fit does not have"
+
+  [[target.mutant]]
+  id = "the-lasso-is-always-given-a-constant"
+  find = "        return bool(_lasso_conventions(lasso_criterion)[0])\n"
+  replace = "        return True\n"
+  models = "the modified-BIC LASSO, fitted through the origin on scaled donors, studentized as a fit with a constant"
+
+  [[target.mutant]]
+  id = "the-variants-convention-is-not-passed"
+  find = "                intercept=_fits_a_constant(\n                    m, fs_intercept=fs_intercept,\n                    lasso_criterion=lasso_criterion),\n"
+  replace = "                intercept=True,\n"
+  models = "the helper written and never called: every variant falls on the default, which is right for the fits with a constant and wrong for the two without"
+
+[[target]]
 name = "supt-studentized-reference"
 module-path = "mlsynth/utils/supt.py"
 test-command = "python -m pytest mlsynth/tests/test_supt.py -q -p no:cacheprovider"
@@ -46864,3 +47032,15 @@ timeout = 300.0
   find = "            s2 = _ols_sigma2(yw, Xs[:, selected + [j]])\n"
   replace = "            s2 = _ols_sigma2(yw, Xw[:, selected + [j]])\n"
   models = "the scaling applied to the refit and not to the fits the criterion reads: the residual variance that accepts or stops a step comes from columns in their recorded units, so the selection changes with a donor's unit while the returned slopes are those of a correct fit of the wrong donors"
+
+[[target]]
+name = "ridge-augment-layout"
+module-path = "mlsynth/utils/solvers/ridge_augment.py"
+test-command = "python -m pytest mlsynth/tests/test_simplex_qp_compiled.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "a-sliced-panel-goes-to-the-python-solver"
+  models = "a design stored with gaps is passed on as it is, so the compiled loop hands it to the Python solver"
+  find = "        B = B.copy(order=\"K\")"
+  replace = "        pass"
