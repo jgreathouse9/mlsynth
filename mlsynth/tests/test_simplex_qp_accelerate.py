@@ -24,7 +24,7 @@ import pytest
 
 cp = pytest.importorskip("cvxpy")
 
-from mlsynth.utils.solvers import active_set
+from mlsynth.utils.solvers import active_set, fastqp
 from mlsynth.utils.solvers.accelerate import (
     ACCEL_MIN_DONORS, fista_warm_start, simplex_project)
 from mlsynth.utils.solvers.active_set import solve_simplex_qp
@@ -250,6 +250,13 @@ def test_accelerator_faster_than_cold_on_large_J():
 # --------------------------------------------------------------------------- #
 # 4. accelerator engagement gating
 # --------------------------------------------------------------------------- #
+def _spy_seed(monkeypatch, spy):
+    """On both solvers: simplex_qp runs the compiled one, which calls the seed
+    under its own name."""
+    for module in (active_set, fastqp):
+        monkeypatch.setattr(module, "fista_warm_start", spy)
+
+
 def test_accelerator_engaged_for_large_J(monkeypatch):
     calls = {"n": 0}
     real = active_set.fista_warm_start
@@ -258,7 +265,7 @@ def test_accelerator_engaged_for_large_J(monkeypatch):
         calls["n"] += 1
         return real(B, A, **kw)
 
-    monkeypatch.setattr(active_set, "fista_warm_start", spy)
+    _spy_seed(monkeypatch, spy)
     A, B = _factor_panel(ACCEL_MIN_DONORS + 20, 2 * (ACCEL_MIN_DONORS + 20))
     simplex_qp(B, A)
     assert calls["n"] == 1
@@ -266,8 +273,7 @@ def test_accelerator_engaged_for_large_J(monkeypatch):
 
 def test_accelerator_skipped_for_small_J(monkeypatch):
     calls = {"n": 0}
-    monkeypatch.setattr(active_set, "fista_warm_start",
-                        lambda *a, **k: calls.__setitem__("n", calls["n"] + 1))
+    _spy_seed(monkeypatch, lambda *a, **k: calls.__setitem__("n", calls["n"] + 1))
     A, B = _factor_panel(max(2, ACCEL_MIN_DONORS - 30), 60)
     simplex_qp(B, A)
     assert calls["n"] == 0
@@ -275,8 +281,7 @@ def test_accelerator_skipped_for_small_J(monkeypatch):
 
 def test_accelerator_skipped_when_caller_supplies_warm_start(monkeypatch):
     calls = {"n": 0}
-    monkeypatch.setattr(active_set, "fista_warm_start",
-                        lambda *a, **k: calls.__setitem__("n", calls["n"] + 1))
+    _spy_seed(monkeypatch, lambda *a, **k: calls.__setitem__("n", calls["n"] + 1))
     A, B = _factor_panel(ACCEL_MIN_DONORS + 20, 2 * (ACCEL_MIN_DONORS + 20))
     J = B.shape[1]
     simplex_qp(B, A, warm_start=np.full(J, 1.0 / J))

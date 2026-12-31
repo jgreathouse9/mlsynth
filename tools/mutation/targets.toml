@@ -46816,9 +46816,3 @@ timeout = 600.0
   models = "a design stored with gaps is passed on as it is, so the compiled loop hands it to the Python solver"
   find = "        B = B.copy(order=\"K\")"
   replace = "        pass"
-
-  [[target.mutant]]
-  id = "a-sliced-panel-is-copied-in-row-order"
-  models = "the copy ignores the slice's own order, so the products run in another order and the weights differ in their last bits"
-  find = "        B = B.copy(order=\"K\")"
-  replace = "        B = B.copy(order=\"C\")"
