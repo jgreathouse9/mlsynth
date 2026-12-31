@@ -591,15 +591,20 @@ def test_every_default_agrees():
         assert default(f, name) is False, f"{f.__name__}({name})"
 
 
-def test_the_plot_of_a_design_without_the_setting_draws_no_trend(monkeypatch):
-    from mlsynth.utils.pangeo_helpers import plotter
-    asked = []
-    monkeypatch.setattr(plotter, "adid_counterfactual",
-                        lambda y, x, n, augment, trend: asked.append(trend) or np.asarray(y))
+def test_the_series_of_a_design_without_the_setting_carry_no_trend(monkeypatch):
+    """The plot draws the result's series, so the default is asserted where the line is computed."""
+    import matplotlib.pyplot as plt
+    from mlsynth.utils.pangeo_helpers import adid_counterfactual, plotter
+    monkeypatch.setattr(plt, "show", lambda *a, **k: None)
     res = _fit(_panel(8), max_supergeo_size=2, compute_power=False)
-    meta = {k: v for k, v in res.metadata.items() if k != "att_trend"}
-    plotter.plot_pangeo(res.model_copy(update={"metadata": meta}))
-    assert asked == [False]
+    level = res.series.arms["A"]
+    no_trend, with_trend = (adid_counterfactual(level.treated, level.control, T0, True, trend)
+                            for trend in (False, True))
+    np.testing.assert_allclose(level.counterfactual, no_trend, rtol=1e-12, atol=0)
+    assert np.abs(no_trend - with_trend).max() > 1e-6
+    drawn = plotter.plot_pangeo(res).axes[0].get_lines()[1].get_ydata()
+    np.testing.assert_array_equal(drawn, level.counterfactual)
+    plt.close("all")
 
 
 # --- edge ------------------------------------------------------------------------------------------------------------

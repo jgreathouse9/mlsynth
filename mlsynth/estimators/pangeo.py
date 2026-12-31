@@ -32,6 +32,7 @@ import functools
 import warnings
 from typing import Union
 
+import numpy as np
 import pandas as pd
 from pydantic import ValidationError
 
@@ -53,6 +54,7 @@ from ..utils.pangeo_helpers.held_out_parallelism import of_design as held_out_pa
 from ..utils.pangeo_helpers.pipeline import run_pangeo
 from ..utils.pangeo_helpers.plotter import plot_pangeo
 from ..utils.pangeo_helpers.power import power_with_budget
+from ..utils.pangeo_helpers.series import design_series, realized_series
 from ..utils.pangeo_helpers.setup import build_post_matrix, prepare_pangeo_inputs
 from ..utils.pangeo_helpers.budget import BudgetLimits
 from ..utils.pangeo_helpers.spend import compute_spend_balance, market_spend
@@ -120,6 +122,11 @@ class PANGEO:
         The held-out weeks choose the group size and give the minimum
         detectable effect; the design returned is then made on every
         pre-period week, unless ``refit_design`` is off.
+
+        ``results.series`` holds the series the design is read on, for the
+        program and for each arm: the treated aggregate, the control
+        aggregate and the treated aggregate's augmented-DiD counterfactual,
+        over the pre-period and, with post rows, on through the post-period.
 
         With a ``post_col``, the realized DiD ATT on the post rows is attached
         as ``results.effects``. It is read off the design the experiment ran
@@ -264,7 +271,7 @@ class PANGEO:
                     "power": power_with_budget(results.power, self.config.power_budget)})
 
             if post_df is not None and not post_df.empty:
-                Y_post, _ = build_post_matrix(
+                Y_post, post_labels = build_post_matrix(
                     post_df, inputs, self.outcome, self.unitid, self.time)
                 spend = None
                 if self.config.spend_col is not None:
@@ -285,7 +292,13 @@ class PANGEO:
                 results = results.model_copy(update={
                     "effects": effects,
                     "report": build_effect_report(effects),
+                    "series": realized_series(effects, np.concatenate([inputs.time_labels, post_labels]),
+                                              inputs.Y.shape[1]),
                 })
+            else:
+                # No post period yet: the same series over the pre-period, on the result and not only in the plot.
+                results = results.model_copy(update={"series": design_series(
+                    results, inputs, augment=self.att_augment, trend=self.att_trend)})
 
             if self.display_graphs:
                 plot_pangeo(results, save=self.save, outcome_label=self.outcome)

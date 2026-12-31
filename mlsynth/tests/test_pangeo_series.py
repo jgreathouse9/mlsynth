@@ -152,6 +152,26 @@ def test_the_plot_marks_where_the_post_period_starts():
             assert float(marks[0].get_xdata()[0]) == res.series.n_pre - 0.5
 
 
+def test_the_plot_opens_a_window_only_when_asked(monkeypatch, tmp_path):
+    shown = []
+    monkeypatch.setattr(plt, "show", lambda *a, **k: shown.append(1))
+    res = _design_only(_panel())
+    for kwargs, windows in (({}, 1), ({"show": False}, 0), ({"save": str(tmp_path / "design.png")}, 0)):
+        shown.clear()
+        assert isinstance(plot_pangeo(res, **kwargs), matplotlib.figure.Figure)
+        assert len(shown) == windows, kwargs
+    assert (tmp_path / "design.png").exists()
+
+
+def test_the_plot_prints_nothing_and_logs_where_it_saved(tmp_path, capsys, caplog):
+    path = tmp_path / "design.png"
+    with caplog.at_level("INFO", logger="mlsynth.utils.pangeo_helpers.plotter"):
+        plot_pangeo(_design_only(_panel()), save=str(path))
+    captured = capsys.readouterr()
+    assert captured.out == "" and captured.err == ""
+    assert [r.getMessage() for r in caplog.records] == [f"Plot saved to: {path}"]
+
+
 # ----------------------------------------------------------------------
 # Rung 2: units
 # ----------------------------------------------------------------------
@@ -192,6 +212,30 @@ def test_without_unit_weights_a_pairs_share_is_its_market_count():
     for arm, design in res.arm_designs.items():
         by_count = _share([len(p.treatment) + len(p.control) for p in design.pairs])
         assert np.allclose(res.series.arms[arm].pair_weights, by_count, rtol=1e-12, atol=0)
+
+
+@pytest.mark.parametrize("options", [{}, {"weight_col": "pop"}])
+def test_a_group_of_three_is_read_against_its_two_untreated_supergeos(options):
+    df = _panel(largest=8.0)
+    res = _design_only(df, supergeos_per_group=3, max_supergeo_size=1, **options)
+    wide = _pre(df).pivot(index="unit", columns="time", values="sales")
+    pop = df.groupby("unit")["pop"].first()
+    weighted = "weight_col" in options
+
+    def path(units):
+        return np.average(wide.loc[list(units)].to_numpy(), axis=0, weights=pop.loc[list(units)] if weighted else None)
+
+    for arm, design in res.arm_designs.items():
+        groups = design.pairs
+        assert all(g.controls is not None and len(g.controls) == 2 for g in groups)
+        members = [list(g.treatment) + [u for side in g.controls for u in side] for g in groups]
+        share = _share([pop.loc[m].sum() if weighted else len(m) for m in members])
+        level = res.series.arms[arm]
+        assert np.allclose(level.pair_weights, share, rtol=1e-12, atol=0)
+        treated = share @ np.vstack([path(g.treatment) for g in groups])
+        control = share @ np.vstack([np.mean([path(side) for side in g.controls], axis=0) for g in groups])
+        assert np.allclose(level.treated, treated, rtol=1e-10, atol=0)
+        assert np.allclose(level.control, control, rtol=1e-10, atol=0)
 
 
 def test_the_counterfactual_is_the_augmented_did_fit_the_options_name():
