@@ -34,7 +34,7 @@ every series multiplied by       result
 2**130                           scikit-learn's ``ValueError`` on 12 of 12
 ===============================  ==========================================
 
-Five causes, each measured alone:
+Six causes, each measured alone:
 
 1. scikit-learn stores the controls in single precision. At a level of 1e8 a
    control with a spread of a few units keeps 1.2 distinct values over twelve
@@ -54,12 +54,28 @@ Five causes, each measured alone:
 5. The standard error's moving-average fit has absolute stopping rules, and the
    test for a constant error series had an absolute tolerance of ``1e-8``. The
    standard error divided by the unit moved by a median of 14% at ``2**-10``
-   and 26% from ``2**-27`` down.
+   and 26% from ``2**-27`` down. Dividing the series by a power of two before
+   the fit removes that for units that are powers of two and for no others:
+   over 1,200 series of 8 to 40 values in units between ``1e-6`` and ``1e6``,
+   the fit's scaling still moved by a median of ``2e-6`` for first-order
+   fits and ``6e-6`` for second-order ones, and by more than ``1e-5`` on 333
+   of them, because the two fitted series then differ by a factor between a
+   half and two.
+6. With more controls than pre-treatment periods, many candidate splits cut
+   the rows the same way and score the same in exact arithmetic. The tree
+   keeps whichever sum rounds higher, and that rounding follows the digits the
+   data are stored with. On the luxury-watch panel (87 controls, 35
+   pre-treatment periods) multiplying every series by 100 changed the selected
+   controls on 5 of 5 seeds; on panels of sixty controls from the generator
+   below, multiplying by 0.001 changed them on 4 of 4. No level or extreme
+   unit is needed, only a unit that is not a power of two.
 
 The panels sit on a grid of ``2**-10``, so adding a level and multiplying by a
 power of two store exactly and the comparisons below are between the same real
-numbers. The refit has an oracle that shares no code with the library: least
-squares in exact rational arithmetic.
+numbers. Other units are tested on panels of sixty controls, where the stored
+series differ in their last digits and the working series do not. The refit
+has an oracle that shares no code with the library: least squares in exact
+rational arithmetic, which is also the oracle for sums of the working outcome.
 """
 
 from __future__ import annotations
@@ -554,6 +570,102 @@ def test_the_moving_average_fit_carries_the_unit(seed, n, q, power):
     scale, resid = rf_inf._ma_fit(e * s, q)
     assert scale == scale0
     assert np.array_equal(resid, resid0 * s)
+
+
+OTHER_ERROR_UNITS = [0.001, 1.0 / 3.0, 7.0, 100.0]
+
+
+def _real_errors(seed: int, n: int = 30) -> np.ndarray:
+    """A first-order moving-average series with all its digits, off any grid."""
+    u = 0.3 * np.random.default_rng(seed).standard_normal(n + 1)
+    return u[1:] + 0.6 * u[:-1]
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_the_fitted_error_series_has_largest_entry_one_and_lies_on_the_grid(seed):
+    e = _real_errors(seed)
+    w, top = rf_inf._working_errors(e)
+    assert top == np.abs(e).max()
+    assert np.abs(w).max() == 1.0
+    assert np.array_equal(w / STEP, np.round(w / STEP)), "multiples of the step"
+    assert np.abs(w - e / top).max() <= STEP / 2.0
+
+
+@pytest.mark.parametrize("unit", OTHER_ERROR_UNITS + [2.0 ** -300, 2.0 ** 300])
+def test_the_fitted_error_series_is_the_same_numbers_in_any_units(unit):
+    """Dollars or cents, the likelihood fit is handed the same numbers."""
+    for seed in range(12):
+        for e in (_errors(seed), _real_errors(seed)):
+            w0, top0 = rf_inf._working_errors(e)
+            w, top = rf_inf._working_errors(e * unit)
+            assert np.array_equal(w, w0), (seed, unit)
+            assert top == pytest.approx(top0 * unit, rel=1e-15)
+
+
+@settings(max_examples=200, deadline=None, derandomize=True)
+@given(
+    values=st.lists(st.integers(min_value=-4096, max_value=4096), min_size=4, max_size=40)
+    .filter(lambda v: len(set(v)) > 1),
+    unit=st.floats(min_value=1e-6, max_value=1e6, allow_nan=False, allow_infinity=False),
+)
+def test_the_fitted_error_series_does_not_depend_on_the_unit(values, unit):
+    """Property: for an error series on a ``2**-10`` grid, any unit gives the
+    same fitted numbers bit for bit.
+
+    A fitted value is ``p / q`` for integers with ``q <= 4096``, so times
+    ``2**22`` it sits at least ``1 / (2 q) >= 2**-13`` from a rounding
+    boundary; storing the series in another unit moves it by at most
+    ``2**-28``."""
+    e = np.array(values, dtype=float) / GRID
+    w0, _ = rf_inf._working_errors(e)
+    w, _ = rf_inf._working_errors(e * unit)
+    assert np.array_equal(w, w0)
+
+
+@pytest.mark.parametrize("unit", OTHER_ERROR_UNITS)
+@pytest.mark.parametrize("q", [1, 2])
+def test_the_moving_average_fit_is_the_same_in_units_that_are_not_powers_of_two(unit, q):
+    """The fit's scaling is the same number and its residuals carry the unit.
+
+    On the code before this test the scaling moved by a median of ``2e-6``
+    and, on short series, by more than itself."""
+    for seed in range(12):
+        for e in (_errors(seed), _real_errors(seed)):
+            scale0, resid0 = rf_inf._ma_fit(e, q)
+            scale, resid = rf_inf._ma_fit(e * unit, q)
+            assert scale == scale0, (seed, unit, q)
+            assert np.allclose(resid, resid0 * unit, rtol=1e-14, atol=0.0)
+
+
+@settings(max_examples=25, deadline=None, derandomize=True,
+          suppress_health_check=[HealthCheck.too_slow])
+@given(
+    seed=st.integers(min_value=0, max_value=10_000),
+    n=st.integers(min_value=8, max_value=40),
+    q=st.sampled_from([1, 2]),
+    unit=st.floats(min_value=1e-6, max_value=1e6, allow_nan=False, allow_infinity=False),
+)
+def test_the_moving_average_fit_does_not_depend_on_the_unit(seed, n, q, unit):
+    """Property: in any unit the scaling is the same number."""
+    e = _errors(seed, n)
+    scale0, resid0 = rf_inf._ma_fit(e, q)
+    scale, resid = rf_inf._ma_fit(e * unit, q)
+    assert scale == scale0
+    assert np.allclose(resid, resid0 * unit, rtol=1e-14, atol=0.0)
+
+
+@pytest.mark.parametrize("unit", OTHER_ERROR_UNITS)
+def test_the_standard_error_carries_a_unit_that_is_not_a_power_of_two(unit):
+    y = _panel(0)[0]
+    cf = y - _real_errors(7, T0 + N_POST)
+    att0, se0, ci0, p0 = rf_ate_inference(y, cf, T0)
+    att, se, ci, p = rf_ate_inference(y * unit, cf * unit, T0)
+    assert se0 > 0.0
+    assert se == pytest.approx(se0 * unit, rel=1e-12)
+    assert att == pytest.approx(att0 * unit, rel=1e-12)
+    assert p == pytest.approx(p0, rel=1e-10)
+    assert ci[0] == pytest.approx(ci0[0] * unit, rel=1e-10)
+    assert ci[1] == pytest.approx(ci0[1] * unit, rel=1e-10)
 
 
 def test_a_small_error_series_is_fitted_not_taken_for_constant():
