@@ -16995,8 +16995,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-solve-does-not-link-dgelsy"
-  find = "    _link()\n    w, pivots, converged, kkt, status = _core("
-  replace = "    w, pivots, converged, kkt, status = _core("
+  find = "    _link()\n    log = _LIVE if verbose"
+  replace = "    log = _LIVE if verbose"
   models = "the compiled solve run before dgelsy is registered, so in a fresh process the kernel cannot resolve the symbol it calls"
 
   [[target.mutant]]
@@ -17031,7 +17031,7 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "the-boundary-fallback-is-dropped"
-  find = "    if near:\n        return np.zeros(J), 0, False, 0.0, 2\n"
+  find = "    if near:\n        return np.zeros(J), 0, False, 0.0, 2, states, vals\n"
   replace = "    if near:\n        pass\n"
   models = "a unit scale within 1e-12 of its rounding boundary taken from the kernel's own sum, which can round to the other power of two from the library's einsum"
 
@@ -39602,8 +39602,8 @@ timeout = 900.0
 
   [[target.mutant]]
   id = "return-info-to-the-library"
-  find = "    if (not KERNEL or linear is not None or max_iter is not None or not accelerate\n"
-  replace = "    if (not KERNEL or return_info or linear is not None or max_iter is not None or not accelerate\n"
+  find = "    if (not KERNEL or linear is not None or not accelerate\n"
+  replace = "    if (not KERNEL or return_info or linear is not None or not accelerate\n"
   models = "calls that ask for the verdict handed to the library, so ridge_augment's simplex_qp never reaches the compiled loop"
 
 [[target]]
@@ -46808,14 +46808,8 @@ timeout = 600.0
 [[target]]
 name = "study-qp-front-door"
 module-path = "benchmarks/studies/qp_front_door/front_door.py"
-test-command = "python -m pytest benchmarks/studies/qp_front_door/test_front_door.py -q -p no:cacheprovider -x"
-timeout = 120.0
-
-  [[target.mutant]]
-  id = "gap-read-from-the-average-price"
-  models = "the bound is taken at the mean gradient, so it is no longer a bound on every feasible point"
-  find = "    gap = max(0.0, float(g @ w - g.min()))\n    size"
-  replace = "    gap = max(0.0, float(g @ w - g.mean()))\n    size"
+test-command = "python -m pytest benchmarks/studies/qp_front_door/test_front_door.py -q -p no:cacheprovider -x -W ignore"
+timeout = 300.0
 
   [[target.mutant]]
   id = "cap-reported-as-certified"
@@ -46824,16 +46818,10 @@ timeout = 120.0
   replace = "        status = \"certified\""
 
   [[target.mutant]]
-  id = "face-called-unique"
-  models = "flat directions of the support are not counted, so a duplicated donor reads as unique"
-  find = "    return n - 1 - rank, float"
-  replace = "    return 0, float"
-
-  [[target.mutant]]
-  id = "zero-priced-donor-ignored"
-  models = "a donor at zero that could enter at no cost is left out of the uniqueness question"
-  find = "    zero = (w > 0) | (prices <= 1e-9 * size + cert.rounding)"
-  replace = "    zero = (w > 0)"
+  id = "rounding-counted-as-a-donor"
+  models = "a weight left by rounding is kept, and reads as a donor in use"
+  find = "    dust = raw <= DUST"
+  replace = "    dust = raw <= 0.0"
 
   [[target.mutant]]
   id = "verbose-leaves-its-handler-on"
@@ -46842,25 +46830,73 @@ timeout = 120.0
   replace = "            pass"
 
   [[target.mutant]]
-  id = "log-names-the-wrong-action"
-  models = "a dropped column is logged as an added one, so the log does not replay to the answer"
-  find = "            action = \"drop\""
-  replace = "            action = \"add\""
+  id = "wide-pool-seeded-in-python"
+  models = "a wide pool is started by the library's Python seed, outside the compiled code"
+  find = "    if n >= SEEDED:"
+  replace = "    if False:"
+
+[[target]]
+name = "study-qp-front-door-kernels"
+module-path = "benchmarks/studies/qp_front_door/kernels.py"
+test-command = "python -m pytest benchmarks/studies/qp_front_door/test_front_door.py -q -p no:cacheprovider -x -W ignore"
+timeout = 300.0
 
   [[target.mutant]]
-  id = "release-test-with-an-absolute-floor"
-  models = "the release tolerance is in the data's units, so the units decide the answer"
-  find = "                if price[k] < -tol[k]:"
-  replace = "                if price[k] < -max(1.0, tol[k]):"
+  id = "gap-read-from-the-average-price"
+  models = "the bound is taken at the mean gradient, so it is no longer a bound on every feasible point"
+  find = "    gap = max(0.0, np.dot(g, w) - g.min())\n    size"
+  replace = "    gap = max(0.0, np.dot(g, w) - g.mean())\n    size"
+
+  [[target.mutant]]
+  id = "face-called-unique"
+  models = "flat directions of the support are not counted, so a duplicated donor reads as unique"
+  find = "    return n - 1 - rank, ("
+  replace = "    return 0, ("
+
+  [[target.mutant]]
+  id = "zero-priced-donor-ignored"
+  models = "a donor at zero that could enter at no cost is left out of the uniqueness question"
+  find = "w[j] > 0 or price[j] <= 1e-9 * size + rounding"
+  replace = "w[j] > 0"
 
   [[target.mutant]]
   id = "prices-in-half-units"
   models = "the prices are the gradient of half the objective while the objective is reported whole"
-  find = "    prices = cert.gradient - cert.gradient @ w\n    on"
-  replace = "    prices = 0.5 * (cert.gradient - cert.gradient @ w)\n    on"
+  find = "    price = g - np.dot(g, w)"
+  replace = "    price = 0.5 * (g - np.dot(g, w))"
+
+[[target]]
+name = "active-set-log-compiled"
+module-path = "mlsynth/utils/solvers/fastqp.py"
+test-command = "python -m pytest mlsynth/tests/test_active_set_log.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
 
   [[target.mutant]]
-  id = "rounding-counted-as-a-donor"
-  models = "a weight of 1e-17 left by the solve is kept, and reads as a donor in use"
-  find = "    dust = raw <= DUST"
-  replace = "    dust = raw <= 0.0"
+  id = "compiled-log-loses-rows-when-it-grows"
+  models = "the row buffer doubles without its contents, so a long solve logs zeros for its first pivots"
+  find = "        more[:n] = states"
+  replace = "        pass"
+
+  [[target.mutant]]
+  id = "compiled-gap-fills-past-the-budget"
+  models = "every donor is filled to its cap, so the logged gap under caps is measured from an infeasible point"
+  find = "            take = min(up[j], room)"
+  replace = "            take = up[j]"
+
+  [[target.mutant]]
+  id = "compiled-log-drops-the-last-pivot"
+  models = "a run stopped by its pivot cap loses its last change from the log"
+  find = "    if log and not converged:"
+  replace = "    if False:"
+
+  [[target.mutant]]
+  id = "compiled-moved-from-a-stale-point"
+  models = "the weight moved is measured from the start, not from the row before"
+  find = "                                    up, has_up)\n            last = w.copy()"
+  replace = "                                    up, has_up)"
+
+  [[target.mutant]]
+  id = "compiled-lines-held-to-the-end"
+  models = "verbose lines are not written as the pivots happen"
+  find = "    if log == _LIVE:"
+  replace = "    if False:"

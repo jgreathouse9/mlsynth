@@ -25,6 +25,10 @@ einsum that picks the power-of-two unit scale is not reproduced to the bit, so a
 call whose scale lies within 1e-12 of its rounding boundary goes to the library.
 So does every other call (a linear term, other options or storage).
 
+``trace`` and ``verbose`` are the library's too: the same rows (``TRACE_COLUMNS``),
+recorded in arrays inside the compiled loop and, with ``verbose``, written as each
+pivot ends through one call back to Python. Off, each pivot tests one flag.
+
 The loop is the library's (active_set.solve_simplex_qp): a change there needs the
 same change here, and the bit-for-bit property in test_fastqp.py fails until it is
 made.
@@ -32,11 +36,13 @@ made.
 from __future__ import annotations
 
 import math
+import time
 import warnings
+from contextlib import nullcontext
 
 import llvmlite.binding as _llvm
 import numpy as np
-from numba import njit, types
+from numba import njit, objmode, types
 from numba.extending import get_cython_function_address
 
 from mlsynth.utils.solvers import active_set as _as
@@ -307,15 +313,83 @@ def _prepare(S, t, A_in):
     return DS, US, m, J, near
 
 
+#: What ``_core`` is asked to log: nothing, rows, or rows and a line as each ends.
+_OFF, _ROWS, _LIVE = 0, 1, 2
+#: Rows the log starts with room for; it doubles when full. A row holds one byte a
+#: donor and four floats, so P pivots on J donors take at most 2 P (J + 32) bytes.
+_FIRST_ROWS = 16
+
+
 @njit(cache=_CACHE)
-def _core(S, t, A_in, ws, has_ws, up, has_up, tol):
+def _gap(g, w, up, has_up):
+    """active_set._Trace._gap: g'w less the smallest g'y over the feasible set."""
+    if not has_up:
+        low = g.min()
+    else:
+        low, room = 0.0, 1.0
+        for j in np.argsort(g, kind="mergesort"):
+            take = min(up[j], room)
+            low += g[j] * take
+            room = room - up[j]
+            if room <= 0.0:
+                break
+    return max(0.0, np.dot(g, w) - low)
+
+
+@njit(cache=_CACHE)
+def _log_row(log, n, states, vals, last, DS, t, w, free, capped, up, has_up):
+    """Write row ``n``: every donor's state (0 at zero, 1 free, 2 at its cap), and
+    a clock reading, the weight moved since ``last``, the objective and the gap."""
+    J = w.size
+    if n == states.shape[0]:
+        more = np.zeros((2 * n, J), dtype=np.int8)
+        more[:n] = states
+        wider = np.zeros((2 * n, 4))
+        wider[:n] = vals
+        states, vals = more, wider
+    for j in range(J):
+        states[n, j] = 2 if capped[j] else (1 if free[j] else 0)
+    r = _mv(DS, t, w)
+    vals[n, 1] = 0.5 * np.abs(w - last).sum() if n else 0.0
+    vals[n, 2] = np.dot(r, r)
+    vals[n, 3] = _gap(2.0 * _mtv(DS, t, r), w, up, has_up)
+    row, now, before, first = vals[n], states[n], states[max(n - 1, 0)], vals[0]
+    with objmode():
+        _clock(log, n, row, now, before, first)
+    return states, vals
+
+
+def _clock(log, n, row, now, before, first):
+    """The one call back to Python a row makes: its time, and its line. The array
+    holds clock readings, so solves in two threads share nothing."""
+    row[0] = time.perf_counter()
+    if log == _LIVE:
+        _as._say(_as_dict("pivot" if n else "start", n, row, now, before if n else None, first))
+
+
+def _as_dict(event, pivot, row, now, before, first):
+    """A row as the library's dict (``active_set.TRACE_COLUMNS``)."""
+    new = now != before if before is not None else now > 0
+    named = [tuple(np.flatnonzero(new & (now == k)).tolist()) for k in (1, 0, 2)]
+    return dict(zip(_as.TRACE_COLUMNS, (
+        event, int(pivot), float(row[0] - first[0]), *named, int((now == 1).sum()),
+        int((now == 2).sum()), float(row[1]), float(row[2]), float(row[3]))))
+
+
+@njit(cache=_CACHE)
+def _core(S, t, A_in, ws, has_ws, up, has_up, tol, cap, log):
     DS, B, m, J, near = _prepare(S, t, A_in)
+    states = np.zeros((_FIRST_ROWS if log else 0, J), dtype=np.int8)
+    vals = np.zeros((states.shape[0], 4))
     if near:
-        return np.zeros(J), 0, False, 0.0, 2
+        return np.zeros(J), 0, False, 0.0, 2, states, vals
     if J == 1:
         w, kkt = _finish(np.ones(1), DS, t, m, J, up, has_up)
-        return w, 0, True, kkt, 0
-    max_iter = 50 * J
+        if log:
+            for n in range(2):
+                states, vals = _log_row(log if n == 0 else _ROWS, n, states, vals, w, DS, t, w, w > 0.0, w < 0.0, up, has_up)
+        return w, 0, True, kkt, 0, states, vals
+    max_iter = cap if cap > 0 else 50 * J
     A = np.zeros(m)
     absB = np.abs(B)
     absA = np.abs(A)
@@ -354,7 +428,12 @@ def _core(S, t, A_in, ws, has_ws, up, has_up, tol):
     f_stop = np.inf
     have_stop = False
     w_stop = w.copy()
+    last = w
     for _ in range(max_iter):
+        if log:
+            states, vals = _log_row(log, pivots, states, vals, last, DS, t, w, ~active & ~capped, capped,
+                                    up, has_up)
+            last = w.copy()
         free = np.flatnonzero(~active & ~capped)
         anycap = capped.any()
         if free.size == 0 and anycap:
@@ -519,8 +598,15 @@ def _core(S, t, A_in, ws, has_ws, up, has_up, tol):
         active[hit] = True
         pivots += 1
 
+    if log and not converged:                    # the last pivot had no pass after it
+        states, vals = _log_row(log, pivots, states, vals, last, DS, t, w, ~active & ~capped, capped, up, has_up)
+        last = w.copy()
     w, kkt = _finish(w, DS, t, m, J, up, has_up)
-    return w, pivots, converged, kkt, 0
+    if log:
+        at_cap = (w >= up - tol) & (w > 0.0) if has_up else np.zeros(J, dtype=np.bool_)
+        # the returned point; its line is written by ``solve``, which names the ending
+        states, vals = _log_row(_ROWS, pivots + 1, states, vals, last, DS, t, w, w > 0.0, at_cap, up, has_up)
+    return w, pivots, converged, kkt, 0, states, vals
 
 
 @njit(cache=_CACHE)
@@ -540,6 +626,18 @@ def _check_upper(u):
     return 4
 
 
+def _replay(trace, verbose, pivots, converged, states, vals):
+    """Hand the recorded rows to ``trace``, and write the last one's line."""
+    end = pivots + 1
+    for n in range(end + 1) if trace is not None else (end,):
+        event = ("stop" if converged else "cap_reached") if n == end else ("pivot" if n else "start")
+        row = _as_dict(event, min(n, pivots), vals[n], states[n], states[n - 1] if n else None, vals[0])
+        if trace is not None:
+            trace(row)
+    if verbose:
+        _as._say(row)
+
+
 _EMPTY = np.zeros(0)
 _DEFAULT_TOL = 1e-9
 
@@ -548,15 +646,19 @@ _library = _as.solve_simplex_qp
 
 
 def solve(B, A, *, warm_start=None, linear=None, tol=_DEFAULT_TOL, max_iter=None, return_info=False,
-          accelerate=True, upper=None):
+          accelerate=True, upper=None, verbose=False, trace=None):
     """solve_simplex_qp(B, A, ...), the same weights to the bit: compiled for float64
-    arrays with B C- or F-contiguous and ``upper``, ``warm_start`` and
-    ``return_info`` as the only options, the library's solver for any other call.
+    arrays with B C- or F-contiguous and no linear term, ``accelerate=False`` or
+    other ``tol``, the library's solver for any other call.
     With ``return_info`` the library's verdict comes back
     with the weights, the same dict to the bit."""
+    _as._check_logging(verbose, trace)
     kw = dict(warm_start=warm_start, linear=linear, tol=tol, max_iter=max_iter, return_info=return_info,
               accelerate=accelerate, upper=upper)
-    if (not KERNEL or linear is not None or max_iter is not None or not accelerate
+    if verbose or trace is not None:
+        kw.update(verbose=verbose, trace=trace)
+    if (not KERNEL or linear is not None or not accelerate
+            or (max_iter is not None and not (type(max_iter) is int and max_iter > 0))
             or tol != _DEFAULT_TOL or type(B) is not np.ndarray or type(A) is not np.ndarray
             or B.dtype != np.float64 or A.dtype != np.float64 or B.ndim != 2 or A.ndim != 1
             or A.shape[0] != B.shape[0] or B.shape[1] == 0 or not A.flags.c_contiguous
@@ -592,7 +694,12 @@ def solve(B, A, *, warm_start=None, linear=None, tol=_DEFAULT_TOL, max_iter=None
     else:
         wsa, has_ws = np.ascontiguousarray(np.asarray(ws, dtype=float).ravel()), True
     _link()
-    w, pivots, converged, kkt, status = _core(S, t, A, wsa, has_ws, up, has_up, float(tol))
+    log = _LIVE if verbose else (_OFF if trace is None else _ROWS)
+    with (_as._speaking() if verbose else nullcontext()):
+        w, pivots, converged, kkt, status, states, vals = _core(
+            S, t, A, wsa, has_ws, up, has_up, float(tol), max_iter or 0, log)
+        if log and status != 2:
+            _replay(trace, verbose, pivots, converged, states, vals)
     if status == 2:                              # the unit scale at its rounding boundary
         return _library(B, A, **kw)
     if return_info:

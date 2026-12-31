@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 from benchmarks.studies.qp_front_door.front_door import TRAJECTORY, solve
+from mlsynth.utils.solvers import fastqp
 from mlsynth.utils.solvers.active_set import solve_simplex_qp
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -25,6 +26,7 @@ def prop99():
 
 
 def _median_ms(fn, reps=300):
+    fn()                                          # the first call compiles
     t = []
     for _ in range(reps):
         a = time.perf_counter()
@@ -37,6 +39,7 @@ def main():  # pragma: no cover - a script
     B, A, names = prop99()
     OUT.mkdir(exist_ok=True)
     for method in TRAJECTORY:
+        solve(B, A, method=method, max_iter=2, trajectory=True)      # compile, untimed
         s = solve(B, A, method=method, names=names, trajectory=True)
         print(s.summary(names), "\n")
         with open(OUT / f"prop99_{method}.csv", "w", newline="") as fh:
@@ -51,7 +54,10 @@ def main():  # pragma: no cover - a script
     w0 = solve_simplex_qp(B, A)
     print("largest weight difference from the library's solver:",
           f"{np.abs(w0 - s.result.weights).max():.1e}")
-    print(f"library {_median_ms(lambda: solve_simplex_qp(B, A)):.2f} ms, "
+    # fastqp takes contiguous arrays; pandas hands over strided ones
+    C, a = np.ascontiguousarray(B), np.ascontiguousarray(A)
+    print(f"library, Python {_median_ms(lambda: solve_simplex_qp(B, A)):.2f} ms, "
+          f"library, compiled {_median_ms(lambda: fastqp.solve(C, a)):.2f} ms, "
           f"front door {_median_ms(lambda: solve(B, A)):.2f} ms, with trajectory "
           f"{_median_ms(lambda: solve(B, A, trajectory=True)):.2f} ms")
     parts = [solve(B, A).work for _ in range(300)]

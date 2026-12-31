@@ -8,11 +8,13 @@ from fractions import Fraction
 import numpy as np
 import pytest
 from hypothesis import given, settings, strategies as st
+from numba.extending import is_jitted
 from scipy.optimize import linprog
 
-from benchmarks.studies.qp_front_door import front_door as fd
+from benchmarks.studies.qp_front_door import front_door as fd, kernels
 from benchmarks.studies.qp_front_door.run import prop99
 from mlsynth.exceptions import MlsynthConfigError, MlsynthDataError
+from mlsynth.utils.solvers import active_set, fastqp
 from mlsynth.utils.solvers.active_set import solve_simplex_qp
 
 
@@ -21,6 +23,11 @@ def panel(seed, m=12, J=8, level=0.0, scale=1.0):
     B = rng.normal(size=(m, J))
     A = B @ rng.dirichlet(np.ones(J)) + 0.5 * rng.normal(size=m)
     return scale * B + level, scale * A + level
+
+
+def judge(B, A, w):
+    """(objective, gap, rounding, certified, prices, verdict, ...) at ``w``."""
+    return kernels.judge(B, B - A[:, None], w, fd.CERTIFIED)
 
 
 def exact_gap(B, A, w):
@@ -48,7 +55,7 @@ def test_prop99_record():
     assert len(s.result.support) == 6
     # 32 zeros reached from an interior start, at most one per step (NW p. 476)
     assert s.work.fewest_possible == 32
-    assert s.work.iterations >= 32
+    assert s.work.iterations == 32
     gap, sse = exact_gap(B, A, s.result.weights)
     assert 0 <= gap <= Fraction(1, 10**9) * sse
 
@@ -102,7 +109,7 @@ def test_a_worse_point_is_refused():
     i, j = np.argsort(w)[-2:]
     w[i] += 1e-3
     w[j] -= 1e-3
-    assert not fd.certify(B, A, w).certified
+    assert not judge(B, A, w)[3]
 
 
 # --- the log ---------------------------------------------------------------
@@ -115,41 +122,52 @@ def test_silent_by_default(capfd, caplog):
     assert s.work.trajectory is None
 
 
-def test_verbose_writes_one_line_per_iteration_to_stderr(capfd, monkeypatch):
-    monkeypatch.setattr(fd.logger, "propagate", False)   # pytest's own root handler
+@pytest.mark.parametrize("method,line,extra", [("active_set", ("start", "pivot", "stop"), 2),
+                                               ("projected_gradient", ("iter",), 0)])
+def test_verbose_writes_every_row_to_stderr(capfd, monkeypatch, method, line, extra):
+    for log in (fd.logger, active_set.logger):
+        monkeypatch.setattr(log, "propagate", False)       # pytest's own root handler
     B, A = panel(1)
-    s = fd.solve(B, A, verbose=True, names=list("abcdefgh"))
+    s = fd.solve(B, A, method=method, verbose=True, names=list("abcdefgh"))
     err = capfd.readouterr().err
-    assert sum(ln.startswith("iter ") for ln in err.splitlines()) == s.work.iterations
-    assert "certified" in err and "column a" in err
-    assert not fd.logger.handlers            # taken off again
+    assert sum(ln.startswith(line) for ln in err.splitlines()) == s.work.iterations + extra
+    assert "certified" in err and "weights    b " in err
+    assert not fd.logger.handlers and not active_set.logger.handlers     # taken off again
 
 
 @pytest.mark.parametrize("method", ["active_set", "projected_gradient"])
 def test_trajectory_has_its_methods_columns_and_changes_no_answer(method):
     B, A = panel(2)
-    quiet = fd.solve(B, A, method=method)
+    plain = fd.solve(B, A, method=method)
     s = fd.solve(B, A, method=method, trajectory=True)
-    assert len(s.work.trajectory) == s.work.iterations
+    assert len(s.work.trajectory) == s.work.iterations + 2 * (method == "active_set")
     assert all(tuple(r) == fd.TRAJECTORY[method] for r in s.work.trajectory)
-    np.testing.assert_array_equal(quiet.result.weights, s.result.weights)
+    assert s.work.trajectory[-1]["objective"] == pytest.approx(s.result.objective)
+    np.testing.assert_array_equal(plain.result.weights, s.result.weights)
 
 
-def test_active_set_trajectory_replays_to_the_support():
+def test_prop99_trajectory_drops_one_state_a_pivot():
     B, A, _ = prop99()
+    rows = fd.solve(B, A, trajectory=True).work.trajectory
+    assert [len(r["dropped"]) for r in rows] == [0] + [1] * 32 + [0]
+    assert rows[0]["free"] == 38 and rows[-1]["free"] == 6
+    assert np.all(np.diff([r["objective"] for r in rows]) <= 1e-9 * rows[0]["objective"])
+
+
+# --- compiled --------------------------------------------------------------
+@pytest.mark.parametrize("m,J", [(1, 5), (12, 8), (30, 120)])
+def test_no_solve_leaves_the_compiled_code(monkeypatch, m, J):
+    def refuse(*a, **k):
+        raise AssertionError("the call left the compiled loop")
+    B, A = panel(6, m, J)
+    want = np.sum((A - B @ solve_simplex_qp(B, A)) ** 2)
+    monkeypatch.setattr(fastqp, "_library", refuse)
+    monkeypatch.setattr(fastqp, "fista_warm_start", refuse)
     s = fd.solve(B, A, trajectory=True)
-    free = set(range(38))
-    objs = []
-    for row in s.work.trajectory:
-        if row["action"] == "drop":
-            free.discard(row["column"])
-        elif row["action"] == "add":
-            free.add(row["column"])
-        assert row["free"] == len(free)
-        objs.append(row["objective"])
-    assert sorted(free) == list(s.result.support)
-    assert s.work.trajectory[-1]["action"] == "stop"
-    assert np.all(np.diff(objs) <= 1e-9 * objs[0])
+    assert s.outcome.status == "certified"
+    assert s.result.objective == pytest.approx(want, rel=1e-8, abs=1e-12)
+    for name in ("bound", "judge", "projected_gradient"):
+        assert is_jitted(getattr(kernels, name))
 
 
 # --- edge ------------------------------------------------------------------
@@ -212,14 +230,13 @@ def test_a_weight_of_rounding_size_is_not_a_donor(seed):
 def test_a_free_entry_at_zero_weight_is_a_face():
     # the target is donor 0; donors 1 and 2 straddle it, so the pair fits as well
     B = np.array([[0.0, 1.0, -1.0], [0.0, 1.0, -1.0]])
-    c = fd.certify(B, np.zeros(2), np.array([1.0, 0.0, 0.0]))
-    assert c.certified
+    c = judge(B, np.zeros(2), np.array([1.0, 0.0, 0.0]))
     # neither donor alone can enter, both together can: not settled here
-    assert fd._uniqueness(B, np.array([1.0, 0.0, 0.0]), c)[0] == "unknown"
+    assert c[3] and c[5] == kernels.UNKNOWN
     # a stored copy of donor 0 can enter alone
     B = np.column_stack([B, B[:, 0]])
-    w = np.array([1.0, 0.0, 0.0, 0.0])
-    assert fd._uniqueness(B, w, fd.certify(B, np.zeros(2), w))[:2] == ("face", 2)
+    c = judge(B, np.zeros(2), np.array([1.0, 0.0, 0.0, 0.0]))
+    assert (c[5], c[6]) == (kernels.FACE, 2)
 
 
 # --- failure ---------------------------------------------------------------
@@ -281,5 +298,5 @@ def test_units_do_not_change_the_answer(d, c):
 def test_the_bound_holds_at_any_feasible_point(d, seed):
     B, A = panel(*d)
     w = np.random.default_rng(seed).dirichlet(np.ones(B.shape[1]))
-    c = fd.certify(B, A, w)
-    assert c.objective - c.gap - c.rounding <= fd.solve(B, A).result.objective * (1 + 1e-9)
+    f, gap, rounding = judge(B, A, w)[:3]
+    assert f - gap - rounding <= fd.solve(B, A).result.objective * (1 + 1e-9)
