@@ -174,11 +174,15 @@ def _working_series(y_pre: np.ndarray, X_pre: np.ndarray) -> _Working:
        data, here the rounding of the entries before centring.
     4. Divide the centred series by its length.
 
-    Scaling the columns of a matrix to equal length brings its condition
-    number to within ``sqrt(N)`` of the smallest any column scaling reaches
-    (van der Sluis, as given by Bjorck 1996, Theorem 1.4.7, p. 31, and by
-    Higham, Accuracy and Stability of Numerical Algorithms, 2nd ed., 2002,
-    Theorem 7.5, p. 125). The tolerances of the search are then relative to
+    Scaling the ``N`` columns of a matrix to equal length brings its
+    condition number to within ``sqrt(N)`` of the smallest any column scaling
+    reaches, and the condition number of their cross-product matrix, the
+    matrix of correlations the search works on, to within ``N`` of the
+    smallest any symmetric diagonal scaling reaches (van der Sluis, Numer.
+    Math. 14 (1969) 14-23, Theorems 3.5(b) and 4.1, p. 19; in Bjorck 1996 the
+    first is (1.4.30), p. 32, and in Higham, Accuracy and Stability of
+    Numerical Algorithms, 2nd ed., 2002, they are Theorem 7.5, p. 125, and
+    Corollary 7.6, p. 126). The tolerances of the search are then relative to
     columns of one size, which is what a relative tolerance needs to mean the
     same thing for every donor, and every quantity the search compares across
     donors (the order it visits them in, the supports its warm start tries)
