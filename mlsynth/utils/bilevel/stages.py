@@ -50,12 +50,14 @@ def _basis_vector(k: int, K: int) -> np.ndarray:
     return v
 
 
-def _lower_level_weights(prob: BilevelProblem, V: np.ndarray, eps: float) -> np.ndarray:
+def _lower_level_weights(prob: BilevelProblem, V: np.ndarray, eps: float, *,
+                         trace=None) -> np.ndarray:
     """Lower-level donor weights for predictor weights ``V`` (Eq. 8/11).
 
     Solves ``min_W ||X1 - X0 W||^2_V + eps * ||y1_pre - Y0_pre W||^2`` on the
     simplex. The non-Archimedean ``eps`` term selects, among predictor-optimal
-    weights, the one that best fits the outcome (Proposition 2).
+    weights, the one that best fits the outcome (Proposition 2). ``trace`` is
+    called with each row of the active set's log.
     """
     sq = np.sqrt(np.clip(V, 0.0, None))
     A = np.vstack([sq[:, None] * prob.X0, np.sqrt(eps) * prob.Y0_pre])
@@ -63,7 +65,7 @@ def _lower_level_weights(prob: BilevelProblem, V: np.ndarray, eps: float) -> np.
     # Exact active-set QP, not the FISTA primitive: the latter under-converges
     # on long pre-periods, which on Prop 99 misses the Malo et al. (2024)
     # corner optimum (Utah 0.3939) and lands at a sub-optimal interior point.
-    return simplex_qp(A, b)
+    return simplex_qp(A, b, trace=trace)
 
 
 def unconstrained_feasibility(

@@ -178,6 +178,9 @@ def _solve_malo(
     )
 
 
-def lower_level_weights(prob: BilevelProblem, V: np.ndarray, eps: float = 1e-6) -> np.ndarray:
-    """Public wrapper: donor weights for fixed predictor weights ``V``."""
-    return _lower_level_weights(prob, np.asarray(V, dtype=float), eps)
+def lower_level_weights(prob: BilevelProblem, V: np.ndarray, eps: float = 1e-6, *,
+                        trace=None) -> np.ndarray:
+    """Public wrapper: donor weights for fixed predictor weights ``V``.
+
+    ``trace``, when given, is called with each row of the active set's log."""
+    return _lower_level_weights(prob, np.asarray(V, dtype=float), eps, trace=trace)

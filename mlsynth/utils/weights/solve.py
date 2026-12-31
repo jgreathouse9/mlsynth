@@ -21,7 +21,7 @@ configs.
 """
 from __future__ import annotations
 
-from typing import Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple
 
 import numpy as np
 from scipy.linalg import null_space
@@ -50,9 +50,10 @@ Backend = Callable[[np.ndarray, np.ndarray, WeightConstraint, Optional[np.ndarra
 # ---------------------------------------------------------------------------
 # The four primitives
 # ---------------------------------------------------------------------------
-def _simplex(B, A, con, warm_start, linear=None):
+def _simplex(B, A, con, warm_start, linear=None, trace=None):
     """Exact primal active set over ``{w >= 0, 1'w = 1}`` (Dostal 2009, ch. 6)."""
-    return solve_simplex_qp(B, A, warm_start=warm_start, linear=linear), "active-set"
+    return solve_simplex_qp(B, A, warm_start=warm_start, linear=linear,
+                            trace=trace), "active-set"
 
 
 def _cone(B, A, con, warm_start, linear=None):
@@ -289,6 +290,7 @@ def solve_weights(
     objective: Optional[WeightObjective] = None,
     *,
     warm_start: Optional[np.ndarray] = None,
+    trace: Optional[Callable[[Dict[str, Any]], None]] = None,
 ) -> WeightSolution:
     """Minimise ``||A - B w - a||^2 + ridge * ||w - toward||^2`` over a polyhedron.
 
@@ -306,6 +308,11 @@ def solve_weights(
         A feasible starting point, passed through to backends that can use one.
         It is an argument and not solver state, so the same call with the same
         inputs gives the same answer whatever ran before it.
+    trace : callable, optional
+        Called with each row of the active set's log
+        (:data:`mlsynth.utils.solvers.active_set.TRACE_COLUMNS`), on the program
+        after the intercept and the ridge are folded in. The simplex is the only
+        polyhedron whose backend keeps one. The weights do not depend on it.
 
     Returns
     -------
@@ -337,6 +344,11 @@ def solve_weights(
             f"Drop the upper cap, or build the program with cvxpy."
         )
 
+    if trace is not None and backend is not _simplex:
+        raise MlsynthConfigError(
+            f"The {constraint.describe()} polyhedron has no per-pivot log; "
+            f"trace is carried on the simplex.")
+
     n = B.shape[1]
     # A free intercept is profiled out: for any w the optimal shift is the
     # residual mean, so centring both sides removes it from the program without
@@ -367,7 +379,8 @@ def solve_weights(
         Bs = np.vstack([Bs, root * np.eye(n)])
         As = np.concatenate([As, root * objective.target(n)])
 
-    w, method = backend(Bs, As, constraint, warm_start, lin)
+    logged = {} if trace is None else {"trace": trace}
+    w, method = backend(Bs, As, constraint, warm_start, lin, **logged)
     w = np.asarray(w, dtype=float).ravel()
     if constraint.nonneg:
         w[w <= 0.0] = 0.0
