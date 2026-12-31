@@ -202,7 +202,9 @@ def test_coarse_writes_one_line_per_size(lines, level):
     assert {lv for lv, _ in lines} == {logging.INFO}
 
 
-def test_watching_and_keeping_take_their_own_levels(lines):
+def test_watching_and_keeping_take_their_own_levels(lines, monkeypatch):
+    # A caller already listening at DEBUG: the level asked for decides, not theirs.
+    monkeypatch.setattr(fscm_log.logger, "level", logging.DEBUG)
     log = fit(panel(), verbose="coarse", keep_log="full").solve_log
     assert log.fits and log.pivots and not {t.split()[0] for _, t in lines} & {"fit", "pivot"}
     lines.clear()
