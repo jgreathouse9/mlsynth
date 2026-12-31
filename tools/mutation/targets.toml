@@ -46804,3 +46804,81 @@ timeout = 600.0
   find = "        time_based=time_based, sensitivity=sensitivity,\n"
   replace = "        time_based=time_based,\n"
   models = "the numbers computed and thrown away"
+
+[[target]]
+name = "active-set-log"
+module-path = "mlsynth/utils/solvers/active_set.py"
+test-command = "python -m pytest mlsynth/tests/test_active_set_log.py -q -p no:cacheprovider -x"
+timeout = 300.0
+
+  [[target.mutant]]
+  id = "log-gap-ignores-the-caps"
+  models = "the gap under caps is taken at one donor, which the caps forbid, so a certified capped fit logs a gap that never closes"
+  find = "        if self.upper is None:\n            low = float(g.min())"
+  replace = "        if True:\n            low = float(g.min())"
+
+  [[target.mutant]]
+  id = "log-objective-without-the-price"
+  models = "the linear term is left out of the logged objective and gradient"
+  find = "        if self.linear is not None:\n            f, g ="
+  replace = "        if False:\n            f, g ="
+
+  [[target.mutant]]
+  id = "last-pivot-before-the-cap-not-logged"
+  models = "a run stopped by its pivot cap loses its last change from the log"
+  find = "    if log is not None and not converged:"
+  replace = "    if False:"
+
+  [[target.mutant]]
+  id = "log-calls-a-capped-run-finished"
+  models = "a run stopped by its pivot cap ends in a stop row, as an optimum does"
+  find = "            log.row(\"stop\" if converged else \"cap_reached\","
+  replace = "            log.row(\"stop\","
+
+  [[target.mutant]]
+  id = "log-state-not-carried"
+  models = "each row is compared with the start, not with the row before, so the rows do not replay"
+  find = "        self.w, self.state = w.copy(), state"
+  replace = "        self.w = w.copy()"
+
+  [[target.mutant]]
+  id = "verbose-handler-left-on"
+  models = "one verbose solve leaves its stderr handler on the logger"
+  find = "            logger.removeHandler(handler)"
+  replace = "            pass"
+
+[[target]]
+name = "active-set-log-compiled"
+module-path = "mlsynth/utils/solvers/fastqp.py"
+test-command = "python -m pytest mlsynth/tests/test_active_set_log.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "compiled-log-loses-rows-when-it-grows"
+  models = "the row buffer doubles without its contents, so a long solve logs zeros for its first pivots"
+  find = "        more[:n] = states"
+  replace = "        pass"
+
+  [[target.mutant]]
+  id = "compiled-gap-fills-past-the-budget"
+  models = "every donor is filled to its cap, so the logged gap under caps is measured from an infeasible point"
+  find = "            take = min(up[j], room)"
+  replace = "            take = up[j]"
+
+  [[target.mutant]]
+  id = "compiled-log-drops-the-last-pivot"
+  models = "a run stopped by its pivot cap loses its last change from the log"
+  find = "    if log and not converged:"
+  replace = "    if False:"
+
+  [[target.mutant]]
+  id = "compiled-moved-from-a-stale-point"
+  models = "the weight moved is measured from the start, not from the row before"
+  find = "                                    up, has_up)\n            last = w.copy()"
+  replace = "                                    up, has_up)"
+
+  [[target.mutant]]
+  id = "compiled-lines-held-to-the-end"
+  models = "verbose lines are not written as the pivots happen"
+  find = "    if log == _LIVE:"
+  replace = "    if False:"
