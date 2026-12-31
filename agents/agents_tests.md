@@ -1448,12 +1448,13 @@ about 2.4 seconds each.
 The corrective action is at the level of cause 4, not at the floors. The search
 and the refit run on working series, each centred and divided by its length, so
 the cross-product matrix holds correlations and every tolerance compares columns
-of one size (columns of equal length are within a factor `sqrt(n)` of the best
-column scaling: Bjorck, Numerical Methods for Least Squares Problems, 1996,
-Theorem 1.4.7, p. 31). A residual within `64 eps` of the centred total is an
-exact fit, a donor constant to stored precision is reported as one, and a value
-that is not finite raises. The property that pins it draws units from `10**-12`
-to `10**12`.
+of one size (with `n` columns of equal length the condition number is within a
+factor `sqrt(n)` of the least any column scaling reaches, and that of their
+cross-product matrix within a factor `n`: van der Sluis, Numer. Math. 14 (1969)
+14-23, Theorems 3.5(b) and 4.1, p. 19). A residual within `64 eps` of the
+centred total is an exact fit, a donor constant to stored precision is reported
+as one, and a value that is not finite raises. The property that pins it draws
+units from `10**-12` to `10**12`.
 
 What generalises: count causes by measurement, and expect the first count to be
 wrong in both directions. Here one listed candidate was inert, one cause was
