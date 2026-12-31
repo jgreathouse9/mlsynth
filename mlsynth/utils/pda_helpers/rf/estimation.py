@@ -94,11 +94,15 @@ outcome in units ``2**34`` times the controls' emptied the pool.)
 The refit (:func:`_ols`) removes the constant before it fits: the first
 pre-treatment row is subtracted from the outcome and the selected controls,
 then their pre-period means, and each centred column is divided by the smallest
-power of two above its length. Columns whose lengths agree to a factor of two
-give a condition number within ``2 sqrt(r)`` of the best any column scaling can
-give (Higham, Theorem 7.5 and the remark after it, pp. 125-126, who credits van
-der Sluis). The design ``[1, X]`` as stored has a condition number that grows
-with the square of the level, and from a level of 1e7 the least-squares
+power of two above its length. ``r`` columns of equal length give a condition
+number within ``sqrt(r)`` of the least any column scaling reaches (van der
+Sluis, Numer. Math. 14 (1969) 14-23, Theorem 3.5(b), p. 19; for any Holder norm
+in Higham, Theorem 7.5, p. 125), and scaling them again by factors that agree
+to a factor of two, which is what the powers of two leave, moves it by at most
+two (van der Sluis, Th. 1.9 with Th. 1.14, pp. 15-16, applied to the largest
+and to the smallest singular value), so these columns are within
+``2 sqrt(r)``. The design ``[1, X]`` as stored has a condition number that
+grows with the square of the level, and from a level of 1e7 the least-squares
 routine's rank cutoff dropped a direction the data has. The counterfactual is
 formed from the same differences, ``ybar + (x_t - xbar)' beta``, and the
 outcome's level is added last, in one rounded addition.
