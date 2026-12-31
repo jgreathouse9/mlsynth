@@ -943,7 +943,8 @@ control are either equal or far enough apart for the tree to split them, and
 sums of the outcome are exact, so tied splits stay tied and the tree keeps the
 first it tries. The final regression is computed on centred, rescaled columns
 of the stored data, and the moving-average model is fitted to the prediction
-error in units of its own size.
+error divided by its largest entry and rounded to the same grid, so the fit is
+handed the same numbers whatever unit the data are in.
 
 Adding a constant that the series store exactly, or recording any series in
 units a power of two times another, returns the same selected controls, the
