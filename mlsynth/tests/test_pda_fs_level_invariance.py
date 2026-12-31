@@ -600,6 +600,30 @@ class TestEdgesAtALevel:
         assert sel == sel0 and min(first, twin) in sel and max(first, twin) not in sel
         assert np.array_equal(beta, beta0)
 
+    @pytest.mark.parametrize("seed", [17, 41, 74, 354])
+    def test_whether_any_donor_enters_does_not_turn_on_the_level(self, seed):
+        """Integer panels whose outcome the donors do not explain, at a level
+        of ``2**52``, where one unit in the last place is 1. The best donor
+        misses the criterion it has to beat by less than 0.03, and that
+        criterion read off the outcome as stored is wrong by more: the mean
+        of 18 numbers near ``2**52`` is off by up to a unit, and the variance
+        around it with it."""
+        t0 = 18
+        rng = np.random.default_rng(seed)
+        y = rng.integers(-8, 9, t0 + 6).astype(float)
+        X = rng.integers(-8, 9, (t0 + 6, 10)).astype(float)
+        level = 2.0 ** 52
+        assert np.array_equal((y + level) - level, y)          # stored exactly
+        selected, _, margins = _exact_select(y[:t0], X[:t0], True)
+        assert selected == [] and 0.0 < margins[0] < 0.03
+        stored = float(np.log(np.var(y[:t0] + level, ddof=1)))
+        exact = float(np.log(np.var(y[:t0], ddof=1)))
+        assert stored - exact > margins[0]                     # enough to admit a donor
+        sel, beta, icpt, cf = forward_select(y + level, X + level, t0, intercept=True)
+        assert sel == [] and not beta.any()
+        assert icpt == float(np.mean(y[:t0])) + level
+        assert np.all(cf == icpt)
+
     def test_a_single_donor(self):
         y, X = _panel(2, n_donors=1)
         sel0, beta0, _, cf0 = forward_select(y, X, T0, intercept=True)
