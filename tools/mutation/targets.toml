@@ -40023,6 +40023,48 @@ timeout = 300.0
   replace = "            pass"
 
 [[target]]
+name = "weights-trace"
+module-path = "mlsynth/utils/weights/solve.py"
+test-command = "python -m pytest mlsynth/tests/test_weights_trace.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "weights-trace-dropped"
+  models = "solve_weights takes a trace and the solver never sees it"
+  find = '                            trace=trace), "active-set"'
+  replace = '                            ), "active-set"'
+
+  [[target.mutant]]
+  id = "weights-trace-ignored-without-a-log"
+  models = "a polyhedron with no log takes the request and returns no rows, or fails inside the backend"
+  find = '    if trace is not None and backend is not _simplex:'
+  replace = '    if False:'
+
+[[target]]
+name = "simplex-qp-trace"
+module-path = "mlsynth/utils/solvers/ridge_augment.py"
+test-command = "python -m pytest mlsynth/tests/test_weights_trace.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "simplex-qp-trace-dropped"
+  models = "simplex_qp takes a trace and the solver never sees it"
+  find = 'return_info=True, trace=trace)'
+  replace = 'return_info=True)'
+
+[[target]]
+name = "lower-level-trace"
+module-path = "mlsynth/utils/bilevel/stages.py"
+test-command = "python -m pytest mlsynth/tests/test_weights_trace.py -q -p no:cacheprovider -x -W ignore"
+timeout = 600.0
+
+  [[target.mutant]]
+  id = "lower-level-trace-dropped"
+  models = "the bilevel lower level takes a trace and the solver never sees it"
+  find = '    return simplex_qp(A, b, trace=trace)'
+  replace = '    return simplex_qp(A, b)'
+
+[[target]]
 name = "active-set-log-compiled"
 module-path = "mlsynth/utils/solvers/fastqp.py"
 test-command = "python -m pytest mlsynth/tests/test_active_set_log.py -q -p no:cacheprovider -x -W ignore"
